@@ -1,5 +1,5 @@
-	package main
-	holaaaaaaaaaaaa
-	func main() {
+package main
+
+func main() {
 
 }
