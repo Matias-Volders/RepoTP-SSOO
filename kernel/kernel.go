@@ -25,5 +25,4 @@ func main() {
 		log.Fatal("No se pudo iniciar el servidor Kernel: ", err)
 	}
 
-	ttt
 }
