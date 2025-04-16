@@ -1,5 +1,27 @@
 package main
 
-func main() {
+import (
+	"fmt"
+	"log"
+	"net/http"
+)
 
+// Esta función maneja solicitudes en /handshake
+func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
+	fmt.Fprintln(respuesta, "Hola, soy la CPU ")
+}
+
+// Función principal
+func main() {
+	// Asocia la URL "/handshake" con la función manejarHandshake
+	http.HandleFunc("/handshake", manejarHandshake)
+
+	// Imprime en consola que se levantó el servidor
+	fmt.Println("CPU escuchando en el puerto 8004...")
+
+	// Inicia el servidor HTTP en el puerto 8004
+	err := http.ListenAndServe(":8004", nil)
+	if err != nil {
+		log.Fatal("No se pudo iniciar el servidor CPU: ", err)
+	}
 }
