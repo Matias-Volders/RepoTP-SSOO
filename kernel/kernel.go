@@ -8,7 +8,7 @@ import (
 
 // Esta función se va a ejecutar cuando alguien haga una solicitud a /handshake y va a responder "soy el kernel"
 func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
-	fmt.Fprintln(respuesta, "Hola, soy el Kernel 🧠")
+	fmt.Fprintln(respuesta, "Hola, soy el Kernel ")
 }
 
 // Esta es la función principal que se ejecuta al iniciar el programa
