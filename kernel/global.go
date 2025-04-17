@@ -9,3 +9,6 @@ type Config struct {
 	PuertoIO      int    `json:"puerto_io"`
 	PuertoKernel  int    `json:"puerto_kernel"`
 }
+
+// Variable global
+var configkernel *config
