@@ -1,0 +1,11 @@
+package kernel
+
+type Config struct {
+	IPMemoria     string `json:"ip_memoria"`
+	PuertoMemoria int    `json:"puerto_memoria"`
+	IPCPU         string `json:"ip_cpu"`
+	PuertoCPU     int    `json:"puerto_cpu"`
+	IPIO          string `json:"ip_io"`
+	PuertoIO      int    `json:"puerto_io"`
+	PuertoKernel  int    `json:"puerto_kernel"`
+}
