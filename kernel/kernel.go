@@ -15,6 +15,7 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 func main() {
 	// Asocia la URL "/handshake" con la función manejarHandshake
 	http.HandleFunc("/handshake", manejarHandshake)
+	//curl http://localhost:8001/handshake
 
 	// Imprime en consola que se levantó el servidor
 	fmt.Println("Kernel escuchando en el puerto 8001...")
