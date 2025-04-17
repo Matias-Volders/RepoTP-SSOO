@@ -11,4 +11,4 @@ type Config struct {
 }
 
 // Variable global
-var configkernel *config
+var configkernel *Config
