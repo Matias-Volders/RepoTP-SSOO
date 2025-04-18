@@ -12,13 +12,13 @@ func hacerHandshake(nombre string, ip string, puerto int) {
 
 	resp, err := http.Get(url)
 	if err != nil {
-		log.Printf("❌ Error al conectar con %s (%s): %v\n", nombre, url, err)
+		log.Printf("Error al conectar con %s (%s): %v\n", nombre, url, err)
 		return
 	}
 	defer resp.Body.Close()
 
 	cuerpo, _ := io.ReadAll(resp.Body)
-	log.Printf("🤝 Handshake con %s: %s\n", nombre, string(cuerpo))
+	log.Printf("Handshake con %s: %s\n", nombre, string(cuerpo))
 }
 
 // Esta función se va a ejecutar cuando alguien haga una solicitud a /handshake y va a responder "soy el kernel"
