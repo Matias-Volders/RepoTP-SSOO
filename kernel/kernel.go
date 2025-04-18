@@ -2,9 +2,24 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 )
+
+func hacerHandshake(nombre string, ip string, puerto int) {
+	url := fmt.Sprintf("http://%s:%d/handshake", ip, puerto)
+
+	resp, err := http.Get(url)
+	if err != nil {
+		log.Printf("❌ Error al conectar con %s (%s): %v\n", nombre, url, err)
+		return
+	}
+	defer resp.Body.Close()
+
+	cuerpo, _ := io.ReadAll(resp.Body)
+	log.Printf("🤝 Handshake con %s: %s\n", nombre, string(cuerpo))
+}
 
 // Esta función se va a ejecutar cuando alguien haga una solicitud a /handshake y va a responder "soy el kernel"
 func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
@@ -13,6 +28,11 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 
 // Esta es la función principal que se ejecuta al iniciar el programa
 func main() {
+
+	hacerHandshake("CPU", "localhost", 8004)
+	hacerHandshake("Memoria", "localhost", 8002)
+	hacerHandshake("IO", "localhost", 8003)
+
 	// Asocia la URL "/handshake" con la función manejarHandshake
 	http.HandleFunc("/handshake", manejarHandshake)
 	//curl http://localhost:8001/handshake
