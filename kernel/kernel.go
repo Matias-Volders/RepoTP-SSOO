@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"tp-2025-1c-Con-fe-se-pasa/kernel/utils"
+
+	"github.com/sisoputnfrba/tp-golang/kernel/utils"
 )
 
 // variables globales
