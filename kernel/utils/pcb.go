@@ -19,3 +19,4 @@ type ProcesoParaMemoria struct {
 	PID     int `json:"pid"`
 	Tamanio int `json:"tamanio"`
 }
+var nuevoPCB *PCB

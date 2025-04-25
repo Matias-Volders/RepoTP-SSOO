@@ -34,7 +34,7 @@ func ManejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 }
 
 // -----------------------------------------------------------------------------
-// Función que manda un proceso a Memoria para que lo cree
+// Función que manda un proceso a Memoria para que lo cree si se puede
 // -----------------------------------------------------------------------------
 
 func EnviarProcesoAMemoria(pid int, tamanio int) {

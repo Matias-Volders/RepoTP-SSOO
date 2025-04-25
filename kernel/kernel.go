@@ -7,8 +7,7 @@ import (
 	"github.com/sisoputnfrba/tp-golang/kernel/utils"
 )
 
-// variables globales
-var nuevoPCB utils.PCB
+
 
 // Esta función se va a ejecutar cuando alguien haga una solicitud a /handshake y va a responder "soy el kernel"
 func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
