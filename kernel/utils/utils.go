@@ -28,7 +28,8 @@ func HacerHandshake(nombre string, ip string, puerto int) {
 	log.Printf("🤝 Handshake con %s: %s\n", nombre, string(cuerpo))
 }
 
-// Función para manejar Handshake recibido
+
+// Esta función se va a ejecutar cuando alguien haga una solicitud a /handshake y va a responder "soy el kernel"
 func ManejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 	fmt.Fprintln(respuesta, "Hola, soy el Kernel")
 }
@@ -65,3 +66,10 @@ func EnviarProcesoAMemoria(pid int, tamanio int) {
 	// Si todo salió bien, mostramos el código de respuesta
 	log.Println("✅ Proceso enviado a Memoria. Código HTTP:", resp.StatusCode)
 }
+
+// -----------------------------------------------------------------------------
+// Funciones de la cola de procesos
+// -----------------------------------------------------------------------------
+
+var ColaNew []PCB
+var ColaReady []PCB

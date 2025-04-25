@@ -7,19 +7,6 @@ import (
 	"github.com/sisoputnfrba/tp-golang/kernel/utils"
 )
 
-
-
-// Esta función se va a ejecutar cuando alguien haga una solicitud a /handshake y va a responder "soy el kernel"
-func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
-	fmt.Fprintln(respuesta, "Hola, soy el Kernel y estoy leyendo")
-}
-
-// declaro la cola NEW que seria como la fila del supermercado a la que van los procesos
-var colaNew []utils.PCB
-//cola de procesos que ya estan listos para jeecturase
-var colaReady []utils.PCB
-
-
 func main() {
 	// Handshakes de inicio
 	utils.HacerHandshake("CPU", "localhost", 8004)
@@ -28,7 +15,7 @@ func main() {
 
 	// Entra un proceso y decide dónde ponerlo
 	nuevoProceso := utils.CrearPCB(1, "NEW")
-	colaNew = append(colaNew, nuevoProceso)
+	utils.ColaNew = append(utils.ColaNew, nuevoProceso)
 	fmt.Println("🆕 Proceso agregado a la cola NEW:", nuevoProceso)
 
 	// 🔥 Le pedimos a Memoria que lo cree
