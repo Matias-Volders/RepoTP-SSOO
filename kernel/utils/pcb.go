@@ -1,16 +1,18 @@
 package utils
 
 type PCB struct {
-	PID          int
-	PC           int
-	EstadoActual string
+	PID int    ///Identificador del proceso
+	PC  int    //Program Counter
+	ME  string //metricas de estado (estado actual)
+	MT  string //metricas de tiempo (para el ck2 no sirve pero para el 3 puede ser util)
 }
-//Crea un proceso con los datos necesarios
+
+// Crea un proceso con los datos necesarios
 func CrearPCB(pid int, estado string) PCB {
 	return PCB{
-		PID:          pid,
-		PC:           0,
-		EstadoActual: estado,
+		PID: pid,
+		PC:  0,
+		ME:  estado,
 	}
 }
 
@@ -19,4 +21,3 @@ type ProcesoParaMemoria struct {
 	PID     int `json:"pid"`
 	Tamanio int `json:"tamanio"`
 }
-var nuevoPCB *PCB
