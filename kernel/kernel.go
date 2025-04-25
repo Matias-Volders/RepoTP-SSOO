@@ -17,6 +17,9 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 
 // declaro la cola NEW que seria como la fila del supermercado a la que van los procesos
 var colaNew []utils.PCB
+//cola de procesos que ya estan listos para jeecturase
+var colaReady []utils.PCB
+
 
 func main() {
 	// Handshakes de inicio
@@ -24,16 +27,13 @@ func main() {
 	utils.HacerHandshake("Memoria", "localhost", 8002)
 	utils.HacerHandshake("IO", "localhost", 8003)
 
-	// Asi se veria cuando entra un nuevo proceso, es para probar
-	nuevoProceso := utils.PCB{
-		PID:          1,
-		PC:           0,
-		EstadoActual: "NEW",
-	}
-
+	// Entra un proceso y decide dónde ponerlo
+	nuevoProceso := utils.CrearPCB(1, "NEW")
 	colaNew = append(colaNew, nuevoProceso)
-
 	fmt.Println("🆕 Proceso agregado a la cola NEW:", nuevoProceso)
+
+	// 🔥 Le pedimos a Memoria que lo cree
+	utils.EnviarProcesoAMemoria(nuevoProceso.PID, 64)
 
 	// Asocia la URL "/handshake" con la función ManejarHandshake
 	http.HandleFunc("/handshake", utils.ManejarHandshake)
