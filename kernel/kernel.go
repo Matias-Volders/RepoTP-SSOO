@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"net/http"
 
 	"github.com/sisoputnfrba/tp-golang/kernel/utils"
@@ -17,16 +16,14 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 }
 
 func main() {
-	// Asocia la URL "/handshake" con la función manejarHandshake
-	http.HandleFunc("/handshake", manejarHandshake)
+	// Handshakes de inicio
+	utils.HacerHandshake("CPU", "localhost", 8004)
+	utils.HacerHandshake("Memoria", "localhost", 8002)
+	utils.HacerHandshake("IO", "localhost", 8003)
 
-	// Imprime en consola que se levantó el servidor
-	fmt.Println("Kernel escuchando en el puerto 8001...")
+	// Asocia la URL "/handshake" con la función ManejarHandshake
+	http.HandleFunc("/handshake", utils.ManejarHandshake)
 
-	// Inicia el servidor HTTP en el puerto 8001
-	err := http.ListenAndServe(":8001", nil)
-	if err != nil {
-		log.Fatal("No se pudo iniciar el servidor Kernel: ", err)
-	}
-
+	// Levanta el servidor HTTP
+	http.ListenAndServe(":8001", nil)
 }
