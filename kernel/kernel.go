@@ -48,6 +48,9 @@ func main() {
 		}
 	}()
 
+	go utils.PlanificadorLargoPlazo()
+
+
 	// 🛑 Evitar que el main termine (el select vacío mantiene vivo el programa)
 	select {}
 }

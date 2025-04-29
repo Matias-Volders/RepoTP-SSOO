@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"time"
 )
 
 // -----------------------------------------------------------------------------
@@ -27,7 +28,6 @@ func HacerHandshake(nombre string, ip string, puerto int) {
 	cuerpo, _ := io.ReadAll(resp.Body)
 	log.Printf("🤝 Handshake con %s: %s\n", nombre, string(cuerpo))
 }
-
 
 // Esta función se va a ejecutar cuando alguien haga una solicitud a /handshake y va a responder "soy el kernel"
 func ManejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
@@ -73,3 +73,32 @@ func EnviarProcesoAMemoria(pid int, tamanio int) {
 
 var ColaNew []PCB
 var ColaReady []PCB
+
+// -----------------------------------------------------------------------------
+// Planificador de Largo Plazo: mueve procesos de NEW a READY automáticamente
+// -----------------------------------------------------------------------------
+
+func PlanificadorLargoPlazo() {
+	for {
+		// Verificamos si hay procesos en la cola NEW
+		if len(ColaNew) > 0 {
+			// Tomamos el primer proceso de la cola NEW
+			proceso := ColaNew[0]
+
+			// Sacamos el proceso de la cola NEW
+			ColaNew = ColaNew[1:]
+
+			// Cambiamos su estado a READY
+			proceso.EstadoActual = "READY"
+
+			// Agregamos el proceso a la cola READY
+			ColaReady = append(ColaReady, proceso)
+
+			// Mostramos en consola que hicimos el movimiento
+			fmt.Printf("➡️ Planificador: Proceso PID %d movido de NEW a READY\n", proceso.PID)
+		}
+
+		// Dormimos 1 segundo antes de volver a revisar
+		time.Sleep(1 * time.Second)
+	}
+}
