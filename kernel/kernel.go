@@ -5,7 +5,6 @@ import (
 	"log"
 	"net/http"
 
-
 	"github.com/sisoputnfrba/tp-golang/kernel/utils"
 )
 
@@ -51,7 +50,7 @@ func main() {
 
 	go utils.PlanificadorLargoPlazo()
 
-
+	go utils.PlanificadorCortoPlazo()
 	// 🛑 Evitar que el main termine (el select vacío mantiene vivo el programa)
 	select {}
 }

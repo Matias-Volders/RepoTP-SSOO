@@ -102,3 +102,40 @@ func PlanificadorLargoPlazo() {
 		time.Sleep(1 * time.Second)
 	}
 }
+
+// -----------------------------------------------------------------------------
+// Planificador de corto  Plazo: kernel le pasa un proceso a CPU para que empiece a ejecutarlo.
+// -----------------------------------------------------------------------------
+
+func DespacharProcesoACPU(pcb PCB) {
+	jsonData, err := json.Marshal(pcb)
+	if err != nil {
+		log.Println("❌ Error serializando PCB:", err)
+		return
+	}
+
+	url := "http://localhost:8004/exec" // Puerto de la CPU
+
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		log.Println("❌ Error enviando proceso a CPU:", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	log.Printf("🚀 Proceso PID %d despachado a CPU", pcb.PID)
+}
+
+func PlanificadorCortoPlazo() {
+	for {
+		if len(ColaReady) > 0 {
+			// Tomamos el primer proceso READY
+			proceso := ColaReady[0]
+			ColaReady = ColaReady[1:]
+
+			// Lo mandamos a la CPU
+			DespacharProcesoACPU(proceso)
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
