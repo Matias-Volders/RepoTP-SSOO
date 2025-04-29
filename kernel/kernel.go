@@ -35,7 +35,7 @@ func main() {
 
 	// 🪵 Inicializar logger con el nivel definido en config.json
 	InitLogger(config.LogLevel)
-	Logger.Info("✅ Kernel iniciado correctamente")
+	Logger.Info("Kernel iniciado correctamente")
 
 	// 🔗 Handshakes de inicio: verificar conexión con CPU, Memoria e IO
 	utils.HacerHandshake("CPU", config.IPCPU, config.PuertoCPU)
