@@ -133,6 +133,8 @@ func PlanificadorCortoPlazo() {
 			proceso := ColaReady[0]
 			ColaReady = ColaReady[1:]
 
+			// Cambiamos estado a RUNNING
+			proceso.EstadoActual = "RUNNING"
 			// Lo mandamos a la CPU
 			DespacharProcesoACPU(proceso)
 		}
