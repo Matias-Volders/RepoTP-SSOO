@@ -141,3 +141,28 @@ func PlanificadorCortoPlazo() {
 		time.Sleep(2 * time.Second)
 	}
 }
+
+// -----------------------------------------------------------------------------
+// running-->blocked
+// -----------------------------------------------------------------------------
+
+func EnviarIO(pid int, tiempo int) {
+	pedido := struct {
+		PID    int `json:"pid"`
+		Tiempo int `json:"tiempo"`
+	}{
+		PID:    pid,
+		Tiempo: tiempo,
+	}
+
+	jsonData, _ := json.Marshal(pedido)
+	resp, err := http.Post("http://localhost:8003/io", "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		log.Println("❌ Error al enviar IO:", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	log.Printf("Respuesta de IO: %s", string(body))
+}
