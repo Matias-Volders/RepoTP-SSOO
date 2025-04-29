@@ -21,13 +21,13 @@ func HacerHandshake(nombre string, ip string, puerto int) {
 
 	resp, err := http.Get(url)
 	if err != nil {
-		log.Printf("❌ Error al conectar con %s (%s): %v\n", nombre, url, err)
+		log.Printf("Error al conectar con %s (%s): %v\n", nombre, url, err)
 		return
 	}
 	defer resp.Body.Close()
 
 	cuerpo, _ := io.ReadAll(resp.Body)
-	log.Printf("🤝 Handshake con %s: %s\n", nombre, string(cuerpo))
+	log.Printf("Handshake con %s: %s\n", nombre, string(cuerpo))
 }
 
 // Esta función se va a ejecutar cuando alguien haga una solicitud a /handshake y va a responder "soy el kernel"
@@ -49,7 +49,7 @@ func EnviarProcesoAMemoria(pid int, tamanio int) {
 	// Convertimos esa estructura a JSON para poder enviarla por HTTP
 	jsonData, err := json.Marshal(proceso)
 	if err != nil {
-		log.Println("❌ Error al convertir el proceso a JSON:", err)
+		log.Println("Error al convertir el proceso a JSON:", err)
 		return
 	}
 
@@ -59,13 +59,13 @@ func EnviarProcesoAMemoria(pid int, tamanio int) {
 	// Creamos el POST con el JSON en el cuerpo, especificando tipo "application/json"
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		log.Println("❌ Error al enviar el proceso a Memoria:", err)
+		log.Println("Error al enviar el proceso a Memoria:", err)
 		return
 	}
 	defer resp.Body.Close()
 
 	// Si todo salió bien, mostramos el código de respuesta
-	log.Println("✅ Proceso enviado a Memoria. Código HTTP:", resp.StatusCode)
+	log.Println("Proceso enviado a Memoria. Código HTTP:", resp.StatusCode)
 }
 
 // -----------------------------------------------------------------------------
@@ -111,7 +111,7 @@ func PlanificadorLargoPlazo() {
 func DespacharProcesoACPU(pcb PCB) {
 	jsonData, err := json.Marshal(pcb)
 	if err != nil {
-		log.Println("❌ Error serializando PCB:", err)
+		log.Println("Error serializando PCB:", err)
 		return
 	}
 
@@ -119,12 +119,12 @@ func DespacharProcesoACPU(pcb PCB) {
 
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		log.Println("❌ Error enviando proceso a CPU:", err)
+		log.Println("Error enviando proceso a CPU:", err)
 		return
 	}
 	defer resp.Body.Close()
 
-	log.Printf("🚀 Proceso PID %d despachado a CPU", pcb.PID)
+	log.Printf("Proceso PID %d despachado a CPU", pcb.PID)
 }
 
 func PlanificadorCortoPlazo() {
@@ -159,7 +159,7 @@ func EnviarIO(pid int, tiempo int) {
 	jsonData, _ := json.Marshal(pedido)
 	resp, err := http.Post("http://localhost:8003/io", "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		log.Println("❌ Error al enviar IO:", err)
+		log.Println("Error al enviar IO:", err)
 		return
 	}
 	defer resp.Body.Close()
@@ -186,13 +186,13 @@ type Config struct {
 func LeerConfig(path string) Config {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		panic("❌ No se pudo leer el archivo de configuración: " + err.Error())
+		panic("No se pudo leer el archivo de configuración: " + err.Error())
 	}
 
 	var config Config
 	err = json.Unmarshal(data, &config)
 	if err != nil {
-		panic("❌ Error al parsear config.json: " + err.Error())
+		panic("Error al parsear config.json: " + err.Error())
 	}
 
 	return config
