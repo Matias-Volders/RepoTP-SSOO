@@ -15,7 +15,7 @@ func InitLogger(logLevel string) {
 	case "DEBUG":
 		lvl = slog.LevelDebug
 	case "INFO":
-		lvl = slog.LevelInfo
+	lvl = slog.LevelInfo
 	case "WARN":
 		lvl = slog.LevelWarn
 	case "ERROR":
