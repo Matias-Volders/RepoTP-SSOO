@@ -28,4 +28,6 @@ func main() {
 	if err != nil {
 		log.Fatal("No se pudo iniciar el servidor Memoria: ", err)
 	}
+	InitLogger("DEBUG") // o "INFO"
+	Logger.Info(" IO iniciada correctamente")
 }
