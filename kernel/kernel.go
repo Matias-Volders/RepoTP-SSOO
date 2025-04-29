@@ -30,27 +30,35 @@ func iniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	// 📥 Leer archivo de configuración
+	config := utils.LeerConfig("kernel/config.json")
+
+	// 🪵 Inicializar logger con el nivel definido en config.json
+	InitLogger(config.LogLevel)
+	Logger.Info("✅ Kernel iniciado correctamente")
+
 	// 🔗 Handshakes de inicio: verificar conexión con CPU, Memoria e IO
-	utils.HacerHandshake("CPU", "localhost", 8004)
-	utils.HacerHandshake("Memoria", "localhost", 8002)
-	utils.HacerHandshake("IO", "localhost", 8003)
+	utils.HacerHandshake("CPU", config.IPCPU, config.PuertoCPU)
+	utils.HacerHandshake("Memoria", config.IPMemoria, config.PuertoMemoria)
+	utils.HacerHandshake("IO", config.IPIO, config.PuertoIO)
 
 	// 🌐 Registrar las rutas (endpoints) que va a manejar el Kernel
 	http.HandleFunc("/handshake", utils.ManejarHandshake)
 	http.HandleFunc("/iniciar_proceso", iniciarProcesoHandler)
 
 	// 🚀 Levantar el servidor HTTP en una goroutine para que no bloquee el main
-	fmt.Println("Kernel escuchando en puerto 8001...")
+	Logger.Info("🟢 Kernel escuchando en puerto 8001")
 	go func() {
 		err := http.ListenAndServe(":8001", nil)
 		if err != nil {
+			Logger.Error("❌ No se pudo iniciar el servidor HTTP", "error", err)
 			log.Fatal("❌ No se pudo iniciar el servidor HTTP:", err)
 		}
 	}()
 
 	go utils.PlanificadorLargoPlazo()
-
 	go utils.PlanificadorCortoPlazo()
+
 	// 🛑 Evitar que el main termine (el select vacío mantiene vivo el programa)
 	select {}
 }

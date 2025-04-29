@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -165,4 +166,34 @@ func EnviarIO(pid int, tiempo int) {
 
 	body, _ := io.ReadAll(resp.Body)
 	log.Printf("Respuesta de IO: %s", string(body))
+}
+
+// -----------------------------------------------------------------------------
+// Estructura y función para leer config.json
+// -----------------------------------------------------------------------------
+
+type Config struct {
+	IPMemoria     string `json:"ip_memoria"`
+	PuertoMemoria int    `json:"puerto_memoria"`
+	IPCPU         string `json:"ip_cpu"`
+	PuertoCPU     int    `json:"puerto_cpu"`
+	IPIO          string `json:"ip_io"`
+	PuertoIO      int    `json:"puerto_io"`
+	PuertoKernel  int    `json:"puerto_kernel"`
+	LogLevel      string `json:"log_level"`
+}
+
+func LeerConfig(path string) Config {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		panic("❌ No se pudo leer el archivo de configuración: " + err.Error())
+	}
+
+	var config Config
+	err = json.Unmarshal(data, &config)
+	if err != nil {
+		panic("❌ Error al parsear config.json: " + err.Error())
+	}
+
+	return config
 }
