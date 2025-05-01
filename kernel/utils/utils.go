@@ -139,8 +139,9 @@ func PlanificadorCortoPlazo() {
 			// Cambiamos estado a RUNNING
 			proceso.EstadoActual = "RUNNING"
 			// Lo mandamos a la CPU
-			DespacharProcesoACPU(proceso)
 
+			DespacharProcesoACPU(proceso)
+			fmt.Printf("⚙️ Planificador: Proceso PID %d está ahora en RUNNING\n", proceso.PID)
 		}
 		time.Sleep(2 * time.Second)
 	}
