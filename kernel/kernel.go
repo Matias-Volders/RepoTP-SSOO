@@ -20,10 +20,6 @@ func iniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 	// Pedir a Memoria que lo inicialice (por ahora enviamos un tamaño fijo de 64)
 	utils.EnviarProcesoAMemoria(nuevoProceso.PID, 64)
 
-	// Moverlo directamente a la cola READY (esto lo vamos a mejorar cuando Memoria responda OK real)
-	utils.ColaReady = append(utils.ColaReady, nuevoProceso)
-	log.Printf("Proceso movido a Cola READY: %+v\n", nuevoProceso)
-
 	// Responder al módulo que hizo la solicitud
 	w.WriteHeader(http.StatusCreated)
 	fmt.Fprintln(w, "Proceso creado y listo en READY")
@@ -45,6 +41,7 @@ func main() {
 	// 🌐 Registrar las rutas (endpoints) que va a manejar el Kernel
 	http.HandleFunc("/handshake", utils.ManejarHandshake)
 	http.HandleFunc("/iniciar_proceso", iniciarProcesoHandler)
+	http.HandleFunc("/io_finalizado", utils.IoFinalizadoHandler)
 
 	// 🚀 Levantar el servidor HTTP en una goroutine para que no bloquee el main
 	Logger.Info("Kernel escuchando en puerto 8001")

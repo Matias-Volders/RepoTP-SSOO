@@ -74,6 +74,7 @@ func EnviarProcesoAMemoria(pid int, tamanio int) {
 
 var ColaNew []PCB
 var ColaReady []PCB
+var ColaBlocked []PCB
 
 // -----------------------------------------------------------------------------
 // Planificador de Largo Plazo: mueve procesos de NEW a READY automáticamente
@@ -125,6 +126,7 @@ func DespacharProcesoACPU(pcb PCB) {
 	defer resp.Body.Close()
 
 	log.Printf("Proceso PID %d despachado a CPU", pcb.PID)
+	
 }
 
 func PlanificadorCortoPlazo() {
@@ -138,6 +140,7 @@ func PlanificadorCortoPlazo() {
 			proceso.EstadoActual = "RUNNING"
 			// Lo mandamos a la CPU
 			DespacharProcesoACPU(proceso)
+
 		}
 		time.Sleep(2 * time.Second)
 	}
@@ -166,6 +169,32 @@ func EnviarIO(pid int, tiempo int) {
 
 	body, _ := io.ReadAll(resp.Body)
 	log.Printf("Respuesta de IO: %s", string(body))
+}
+
+func BloquearProceso(pcb PCB) {
+	pcb.EstadoActual = "BLOCKED"
+	ColaBlocked = append(ColaBlocked, pcb)
+	log.Printf("Proceso PID %d bloqueado por IO", pcb.PID)
+}
+
+// Handler para recibir la respuesta de IO cuando termina un proceso bloqueado
+
+func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
+	var data struct {
+		PID int `json:"pid"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&data)
+
+	// Buscar proceso en BLOCKED y pasarlo a READY
+	for i, pcb := range ColaBlocked {
+		if pcb.PID == data.PID {
+			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
+			pcb.EstadoActual = "READY"
+			ColaReady = append(ColaReady, pcb)
+			log.Printf("Proceso PID %d desbloqueado y movido a READY", data.PID)
+			break
+		}
+	}
 }
 
 // -----------------------------------------------------------------------------
