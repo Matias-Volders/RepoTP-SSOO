@@ -26,4 +26,20 @@ func main() {
 	}
 	InitLogger("DEBUG") // o "INFO"
 	Logger.Info(" CPU iniciada correctamente")
+
+	lineas := []string{
+		"NO_OP",
+		"I/O 5",
+		"READ 0x01",
+		"WRITE 0x02",
+		"COPY 0x03 0x04",
+	}
+	
+	for _, linea := range lineas {
+		instr := Decode(linea)
+		fmt.Printf("Instrucción: %s, Operandos: %v\n", instr.Nombre, instr.Operandos)
+	}
+	
+
 }
+
