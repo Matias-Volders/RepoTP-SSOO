@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/sisoputnfrba/tp-golang/kernel/utils"
 )
@@ -32,6 +33,9 @@ func main() {
 	// 🪵 Inicializar logger con el nivel definido en config.json
 	InitLogger(config.LogLevel)
 	Logger.Info("Kernel iniciado correctamente")
+
+	// 👇 Insertar esta línea después de leer la config y antes de los handshakes
+	utils.CrearProcesoInicial(os.Args)
 
 	// 🔗 Handshakes de inicio: verificar conexión con CPU, Memoria e IO
 	utils.HacerHandshake("CPU", config.IPCPU, config.PuertoCPU)

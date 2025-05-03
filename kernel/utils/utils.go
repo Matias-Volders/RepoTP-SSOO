@@ -9,7 +9,33 @@ import (
 	"net/http"
 	"os"
 	"time"
+	"strconv"
 )
+
+
+// -----------------------------------------------------------------------------
+// Crear proceso inicial cuando arranca el Kernel
+// -----------------------------------------------------------------------------
+
+func CrearProcesoInicial(args []string) {
+	if len(args) < 3 {
+		log.Fatal("Se requieren al menos 2 argumentos: [archivo_pseudocodigo] [tamanio_proceso]")
+	}
+
+	archivo := args[1] // Por ahora no se usa, pero lo guardamos para futuro
+	tamanio, err := strconv.Atoi(args[2])
+	if err != nil {
+		log.Fatalf("El tamaño del proceso debe ser un número entero. Recibido: %s", args[2])
+	}
+
+	// Crear proceso con PID 1 y estado NEW
+	proceso := CrearPCB(1, "NEW")
+	ColaNew = append(ColaNew, proceso)
+	log.Printf("🧪 Proceso inicial agregado a Cola NEW: %+v (Archivo: %s, Tamaño: %d)\n", proceso, archivo, tamanio)
+
+	// Enviarlo a Memoria
+	EnviarProcesoAMemoria(proceso.PID, tamanio)
+}
 
 // -----------------------------------------------------------------------------
 // Funciónes para los handshakes
@@ -109,11 +135,11 @@ func PlanificadorLargoPlazo() {
 // Planificador de corto  Plazo: kernel le pasa un proceso a CPU para que empiece a ejecutarlo.
 // -----------------------------------------------------------------------------
 
-func DespacharProcesoACPU(pcb PCB) {
+func DespacharProcesoACPU(pcb PCB) bool {
 	jsonData, err := json.Marshal(pcb)
 	if err != nil {
 		log.Println("Error serializando PCB:", err)
-		return
+		return false
 	}
 
 	url := "http://localhost:8004/exec" // Puerto de la CPU
@@ -121,13 +147,14 @@ func DespacharProcesoACPU(pcb PCB) {
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		log.Println("Error enviando proceso a CPU:", err)
-		return
+		return false
 	}
 	defer resp.Body.Close()
 
 	log.Printf("Proceso PID %d despachado a CPU", pcb.PID)
-	
+	return true
 }
+
 
 func PlanificadorCortoPlazo() {
 	for {
@@ -136,12 +163,16 @@ func PlanificadorCortoPlazo() {
 			proceso := ColaReady[0]
 			ColaReady = ColaReady[1:]
 
-			// Cambiamos estado a RUNNING
-			proceso.EstadoActual = "RUNNING"
-			// Lo mandamos a la CPU
-
-			DespacharProcesoACPU(proceso)
-			fmt.Printf("⚙️ Planificador: Proceso PID %d está ahora en RUNNING\n", proceso.PID)
+			// Intentamos despacharlo a la CPU
+			if DespacharProcesoACPU(proceso) {
+				// Si se despachó correctamente, cambiamos su estado a RUNNING
+				proceso.EstadoActual = "RUNNING"
+				fmt.Printf("⚙️ Planificador: Proceso PID %d está ahora en RUNNING\n", proceso.PID)
+			} else {
+				// Si falló, lo devolvemos al principio de la cola
+				ColaReady = append([]PCB{proceso}, ColaReady...)
+				fmt.Printf("❌ No se pudo despachar el proceso PID %d, vuelve a READY\n", proceso.PID)
+			}
 		}
 		time.Sleep(2 * time.Second)
 	}
