@@ -8,10 +8,11 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"time"
 	"strconv"
-)
+	"time"
 
+	"github.com/sisoputnfrba/tp-golang/kernel/globals"
+)
 
 // -----------------------------------------------------------------------------
 // Crear proceso inicial cuando arranca el Kernel
@@ -155,7 +156,6 @@ func DespacharProcesoACPU(pcb PCB) bool {
 	return true
 }
 
-
 func PlanificadorCortoPlazo() {
 	for {
 		if len(ColaReady) > 0 {
@@ -233,24 +233,13 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 // Estructura y función para leer config.json
 // -----------------------------------------------------------------------------
 
-type Config struct {
-	IPMemoria     string `json:"ip_memoria"`
-	PuertoMemoria int    `json:"puerto_memoria"`
-	IPCPU         string `json:"ip_cpu"`
-	PuertoCPU     int    `json:"puerto_cpu"`
-	IPIO          string `json:"ip_io"`
-	PuertoIO      int    `json:"puerto_io"`
-	PuertoKernel  int    `json:"puerto_kernel"`
-	LogLevel      string `json:"log_level"`
-}
-
-func LeerConfig(path string) Config {
+func LeerConfig(path string) globals.Config {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		panic("No se pudo leer el archivo de configuración: " + err.Error())
 	}
 
-	var config Config
+	var config globals.Config
 	err = json.Unmarshal(data, &config)
 	if err != nil {
 		panic("Error al parsear config.json: " + err.Error())
@@ -258,3 +247,26 @@ func LeerConfig(path string) Config {
 
 	return config
 }
+
+/*
+func cargarConfig(ruta string) globals.Config {
+    var config globals.Config
+    archivo, err := os.Open(ruta)
+    if err != nil {
+        log.Fatalf("No se pudo abrir el archivo de configuración: %v", err)
+    }
+    defer archivo.Close()
+
+    bytes, err := ioutil.ReadAll(archivo)
+    if err != nil {
+        log.Fatalf("No se pudo leer el archivo de configuración: %v", err)
+    }
+
+    err = json.Unmarshal(bytes, &config)
+    if err != nil {
+        log.Fatalf("No se pudo parsear el archivo de configuración: %v", err)
+    }
+
+    return config
+}
+*/

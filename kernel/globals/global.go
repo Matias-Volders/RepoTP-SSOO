@@ -8,7 +8,5 @@ type Config struct {
 	IPIO          string `json:"ip_io"`
 	PuertoIO      int    `json:"puerto_io"`
 	PuertoKernel  int    `json:"puerto_kernel"`
+	LogLevel      string `json:"log_level"`
 }
-
-// Variable global
-var Configkernel *Config
