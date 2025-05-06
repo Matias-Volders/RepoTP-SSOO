@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/sisoputnfrba/tp-golang/kernel/globals"
 	"github.com/sisoputnfrba/tp-golang/kernel/utils"
 )
 
@@ -29,6 +30,12 @@ func iniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 func main() {
 	// 📥 Leer archivo de configuración
 	config := utils.LeerConfig("kernel/config.json")
+
+	//utilizamos para poder usar links dinamicamente
+	rutaConfig := "kernel/config.json"
+	configg := utils.CargarConfig(rutaConfig)
+	// Guardar en una variable global si querés que esté disponible en todo el kernel
+	globals.ConfigGlobal = configg
 
 	// 🪵 Inicializar logger con el nivel definido en config.json
 	InitLogger(config.LogLevel)

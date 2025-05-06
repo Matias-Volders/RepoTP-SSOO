@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/ioutil"
 	"log"
 	"net/http"
 	"os"
@@ -81,7 +82,9 @@ func EnviarProcesoAMemoria(pid int, tamanio int) {
 	}
 
 	// URL del endpoint /init de Memoria
-	url := "http://localhost:8002/init"
+
+	//url := "http://localhost:8002/init"  (a borrar)
+	url := fmt.Sprintf("http://%s:%d/init", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
 	// Creamos el POST con el JSON en el cuerpo, especificando tipo "application/json"
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
@@ -143,8 +146,9 @@ func DespacharProcesoACPU(pcb PCB) bool {
 		return false
 	}
 
-	url := "http://localhost:8004/exec" // Puerto de la CPU
-
+	//url := "http://localhost:8004/exec"   (a borrar)
+	// Puerto de la CPU
+	url := fmt.Sprintf("http://%s:%d/exec", globals.ConfigGlobal.IPCPU, globals.ConfigGlobal.PuertoCPU)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		log.Println("Error enviando proceso a CPU:", err)
@@ -192,7 +196,13 @@ func EnviarIO(pid int, tiempo int) {
 	}
 
 	jsonData, _ := json.Marshal(pedido)
-	resp, err := http.Post("http://localhost:8003/io", "application/json", bytes.NewBuffer(jsonData))
+
+	//(a borrar)
+	//resp, err := http.Post("http://localhost:8003/io", "application/json", bytes.NewBuffer(jsonData))
+
+	url := fmt.Sprintf("http://%s:%d/io", globals.ConfigGlobal.IPIO, globals.ConfigGlobal.PuertoIO)
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+
 	if err != nil {
 		log.Println("Error al enviar IO:", err)
 		return
@@ -248,25 +258,34 @@ func LeerConfig(path string) globals.Config {
 	return config
 }
 
+func CargarConfig(ruta string) globals.Config {
+	var config globals.Config
+	archivo, err := os.Open(ruta)
+	if err != nil {
+		log.Fatalf("No se pudo abrir el archivo de configuración: %v", err)
+	}
+	defer archivo.Close()
+
+	bytes, err := ioutil.ReadAll(archivo)
+	if err != nil {
+		log.Fatalf("No se pudo leer el archivo de configuración: %v", err)
+	}
+
+	err = json.Unmarshal(bytes, &config)
+	if err != nil {
+		log.Fatalf("No se pudo parsear el archivo de configuración: %v", err)
+	}
+
+	return config
+}
+
 /*
-func cargarConfig(ruta string) globals.Config {
-    var config globals.Config
-    archivo, err := os.Open(ruta)
-    if err != nil {
-        log.Fatalf("No se pudo abrir el archivo de configuración: %v", err)
-    }
-    defer archivo.Close()
-
-    bytes, err := ioutil.ReadAll(archivo)
-    if err != nil {
-        log.Fatalf("No se pudo leer el archivo de configuración: %v", err)
-    }
-
-    err = json.Unmarshal(bytes, &config)
-    if err != nil {
-        log.Fatalf("No se pudo parsear el archivo de configuración: %v", err)
-    }
-
-    return config
+func ConstruirDirecciones(cfg globals.Config) map[string]string {
+	return map[string]string{
+		"memoria": fmt.Sprintf("%s:%d", cfg.IPMemoria, cfg.PuertoMemoria),
+		"cpu":     fmt.Sprintf("%s:%d", cfg.IPCPU, cfg.PuertoCPU),
+		"io":      fmt.Sprintf("%s:%d", cfg.IPIO, cfg.PuertoIO),
+		"kernel":  fmt.Sprintf(":%d", cfg.PuertoKernel), // Si kernel solo escucha
+	}
 }
 */

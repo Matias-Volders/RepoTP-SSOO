@@ -10,3 +10,5 @@ type Config struct {
 	PuertoKernel  int    `json:"puerto_kernel"`
 	LogLevel      string `json:"log_level"`
 }
+
+var ConfigGlobal Config
