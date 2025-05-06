@@ -2,6 +2,7 @@ package utils
 
 import (
 	"strings"
+	"time"
 	"tp-2025-1c-con-fe-se-pasa/cpu/logger"
 )
 
@@ -21,5 +22,21 @@ func Decode(linea string) Instruccion {
 	return Instruccion{
 		Nombre:    partes[0],
 		Operandos: partes[1:],
+	}
+}
+
+func Execute(instr Instruccion) {
+	switch instr.Identificador {
+	case "NO_OP":
+		logger.Debugf("Ejecutando NO_OP")
+		time.Sleep(500 * time.Millisecond) // Simula una operación vacía
+	case "I/O":
+		logger.Debugf("Ejecutando I/O con parámetro: %s", instr.Param1)
+		// Acá simplemente logueamos. En el CP3 deberás hacer la petición real.
+	case "EXIT":
+		logger.Debugf("Ejecutando EXIT")
+		// Acá marcarías la finalización del proceso. Por ahora, solo log.
+	default:
+		logger.Debugf("Instrucción no reconocida: %s", instr.Identificador)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"github.com/sisoputnfrba/tp-golang/cpu/logger"
+    "github.com/sisoputnfrba/tp-golang/cpu/utils"
 )
 
 // Esta función maneja solicitudes en /handshake
