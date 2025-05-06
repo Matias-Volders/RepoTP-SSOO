@@ -1,4 +1,4 @@
-package cpu
+package utils
 
 import (
 	"strings"
