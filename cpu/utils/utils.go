@@ -3,7 +3,8 @@ package utils
 import (
 	"strings"
 	"time"
-	"tp-2025-1c-con-fe-se-pasa/cpu/logger"
+
+	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 )
 
 // Representa una instrucción decodificada
