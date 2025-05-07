@@ -5,5 +5,7 @@
     "puerto_cpu": 8004,
     "ip_kernel": "127.0.0.1",
     "puerto_kernel": 8001,
-    "tamanio_de_memoria": 4096
+    "tamanio_de_memoria": 4096,
+    "scripts_path": "/home/utnso/scripts/",
+    "page_size": 64
 }

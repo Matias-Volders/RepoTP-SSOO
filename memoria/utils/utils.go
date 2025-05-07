@@ -1,109 +1,113 @@
+// memoria/utils/utils.go
 package utils
 
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
-
-	"github.com/sisoputnfrba/tp-golang/kernel/utils"
+	"strings"
 )
 
-// Estructura para representar el archivo de configuración
+// Config representa la configuración leída desde config.json
 type Config struct {
-	PortMemory       int    `json:"puerto_memoria"`
-	IPMemory         string `json:"ip_memoria"`
-	TamanioDeMemoria int    `json:"tamanio_de_memoria"`
-	PageSize         int    `json:"page_size"`
-	EntriesPerPage   int    `json:"entries_per_page"`
-	NumberOfLevels   int    `json:"number_of_levels"`
-	MemoryDelay      int    `json:"memory_delay"`
-	SwapfilePath     string `json:"swapfile_path"`
-	SwapDelay        int    `json:"swap_delay"`
-	LogLevel         string `json:"log_level"`
-	DumpPath         string `json:"dump_path"`
+	PortMemory     int    `json:"puerto_memoria"`
+	IPMemory       string `json:"ip_memoria"`
+	TamanioMemoria int    `json:"tamanio_de_memoria"`
+	PageSize       int    `json:"page_size"`
+	ScriptsPath    string `json:"scripts_path"`
 }
 
-// Variables globales
 var config Config
+var InstruccionesPorProceso = make(map[int][]string) // PID -> []instrucciones
 
-// Función para cargar el archivo de configuración
-func CargarConfiguracion(configPath string) error {
-	data, err := os.ReadFile(configPath) // Reemplazo de ioutil.ReadFile
+// CargarConfig lee el archivo de configuración
+func CargarConfig(ruta string) error {
+	data, err := os.ReadFile(ruta)
 	if err != nil {
 		return fmt.Errorf("error al leer el archivo de configuración: %v", err)
 	}
-
 	err = json.Unmarshal(data, &config)
 	if err != nil {
-		return fmt.Errorf("error al decodificar el archivo de configuración: %v", err)
+		return fmt.Errorf("error al decodificar el JSON: %v", err)
 	}
-
-	log.Println(" Configuración cargada:", config)
+	log.Printf("✅ Configuración cargada: %+v\n", config)
 	return nil
 }
 
-// Estructura para manejar solicitudes de lectura
-type LecturaMemoria struct {
-	Direccion int `json:"direccion"`
-	PID       int `json:"pid"`
+// ProcesoParaMemoria es la estructura recibida por /init
+type ProcesoParaMemoria struct {
+	PID     int    `json:"pid"`
+	Tamanio int    `json:"tamanio"`
+	Archivo string `json:"archivo"`
 }
 
-// Handler para /lectura
-func HandlerLectura(w http.ResponseWriter, r *http.Request) {
-	var pedido LecturaMemoria
-	err := json.NewDecoder(r.Body).Decode(&pedido)
-	if err != nil {
-		http.Error(w, "Error al decodificar el JSON", http.StatusBadRequest)
+// ManejarInit maneja la inicialización de procesos
+func ManejarInit(w http.ResponseWriter, r *http.Request) {
+	var proceso ProcesoParaMemoria
+	if err := json.NewDecoder(r.Body).Decode(&proceso); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
 		return
 	}
 
-	// Simular lectura de memoria
-	log.Printf("📖 Lectura solicitada de PID %d en dirección %d\n", pedido.PID, pedido.Direccion)
-	fmt.Fprintf(w, "Valor leído de dirección %d", pedido.Direccion)
-}
-
-// Handler para /handshake
-func ManejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
-	fmt.Fprintln(respuesta, "Hola, soy la Memoria")
-	log.Println(" Handshake realizado con otro módulo")
-}
-
-// Handler para /init
-func ManejarInit(respuesta http.ResponseWriter, solicitud *http.Request) {
-	// Leer el cuerpo de la solicitud
-	cuerpo, err := io.ReadAll(solicitud.Body) // Reemplazo de ioutil.ReadAll
-	if err != nil {
-		http.Error(respuesta, "Error al leer el cuerpo de la solicitud", http.StatusBadRequest)
-		return
-	}
-	defer solicitud.Body.Close() // Cerrar el cuerpo
-
-	// Decodificar el JSON en la estructura ProcesoParaMemoria
-	var proceso utils.ProcesoParaMemoria
-	err = json.Unmarshal(cuerpo, &proceso)
-	if err != nil {
-		http.Error(respuesta, "Error al decodificar el JSON", http.StatusBadRequest)
-		return
-	}
-
-	// Verificar si hay suficiente espacio libre
-	if proceso.Tamanio > config.TamanioDeMemoria {
-		respuesta.WriteHeader(http.StatusInsufficientStorage)
-		json.NewEncoder(respuesta).Encode(map[string]string{
+	// Verificar espacio suficiente
+	if proceso.Tamanio > config.TamanioMemoria {
+		log.Printf("❌ No hay suficiente memoria para el proceso PID %d", proceso.PID)
+		w.WriteHeader(http.StatusInsufficientStorage)
+		json.NewEncoder(w).Encode(map[string]string{
 			"error": fmt.Sprintf("No hay suficiente espacio para el proceso PID %d", proceso.PID),
 		})
-		log.Printf(" No hay suficiente espacio para el proceso PID %d", proceso.PID)
 		return
 	}
 
-	// Aceptar el proceso
-	respuesta.WriteHeader(http.StatusOK)
-	json.NewEncoder(respuesta).Encode(map[string]interface{}{
-		"mensaje":       fmt.Sprintf("Proceso PID %d aceptado", proceso.PID),
-		"espacio_libre": config.TamanioDeMemoria,
+	// Leer el pseudocódigo del proceso
+	rutaArchivo := proceso.Archivo
+	datos, err := os.ReadFile(rutaArchivo)
+	if err != nil {
+		http.Error(w, "Error al leer el archivo", http.StatusInternalServerError)
+		log.Printf("❌ Error al leer el archivo: %v", err)
+		return
+	}
+
+	instrucciones := strings.Split(string(datos), "\n")
+	InstruccionesPorProceso[proceso.PID] = instrucciones
+
+	log.Printf("✅ Proceso aceptado PID: %d - Líneas: %d", proceso.PID, len(instrucciones))
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"mensaje": "Proceso aceptado",
+		"pid":     proceso.PID,
 	})
-	log.Printf(" Proceso PID %d aceptado. Espacio libre: %d bytes", proceso.PID, config.TamanioDeMemoria)
+}
+
+// FetchRequest representa una solicitud de instrucción
+type FetchRequest struct {
+	PID int `json:"pid"`
+	PC  int `json:"pc"`
+}
+
+// HandlerFetch devuelve una instrucción según PID y PC
+func HandlerFetch(w http.ResponseWriter, r *http.Request) {
+	var req FetchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+
+	instrucciones, existe := InstruccionesPorProceso[req.PID]
+	if !existe || req.PC < 0 || req.PC >= len(instrucciones) {
+		http.Error(w, "Instrucción no encontrada", http.StatusNotFound)
+		log.Printf("❌ Instrucción no encontrada PID: %d PC: %d", req.PID, req.PC)
+		return
+	}
+
+	instruccion := instrucciones[req.PC]
+	log.Printf("FETCH - PID: %d PC: %d -> %s", req.PID, req.PC, instruccion)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{
+		"instruccion": instruccion,
+	})
 }

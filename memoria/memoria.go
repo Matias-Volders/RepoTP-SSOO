@@ -1,3 +1,4 @@
+// memoria/memoria.go
 package main
 
 import (
@@ -10,24 +11,24 @@ import (
 
 func main() {
 	// Cargar configuración
-	err := utils.CargarConfiguracion("memoria/config.json")
+	err := utils.CargarConfig("memoria/config.json")
 	if err != nil {
-		log.Fatalf(" Error al cargar la configuración: %v", err)
+		log.Fatalf("❌ Error al cargar configuración: %v", err)
 	}
 
-	// Asociar endpoints
-	http.HandleFunc("/handshake", utils.ManejarHandshake)
-	http.HandleFunc("/lectura", utils.HandlerLectura)
+	// Iniciar logger
+	InitLogger("INFO")
+	log.Println("📡 Memoria escuchando en puerto 8002...")
+
+	// Registrar endpoints
 	http.HandleFunc("/init", utils.ManejarInit)
+	http.HandleFunc("/fetch", utils.HandlerFetch)
 
-	// Imprime en consola que se levantó el servidor
-	fmt.Println("Memoria escuchando en el puerto 8002...")
-
-	// Inicia el servidor HTTP
+	// Iniciar servidor HTTP
+	fmt.Println("Memoria escuchando en puerto 8002...")
 	err = http.ListenAndServe(":8002", nil)
 	if err != nil {
-		log.Fatal("No se pudo iniciar el servidor Memoria: ", err)
+		log.Printf("❌ No se pudo iniciar el servidor: %v", err)
+		log.Fatal("No se pudo iniciar el servidor Memoria:", err)
 	}
-	InitLogger("DEBUG") // o "INFO"
-	Logger.Info(" IO iniciada correctamente")
 }
