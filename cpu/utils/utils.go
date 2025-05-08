@@ -15,7 +15,7 @@ type Instruccion struct {
 
 // Transforma un string en una Instruccion estructurada
 func Decode(linea string) Instruccion {
-	logger.Logger.Debugf("Decodificando línea: %s", linea)
+	logger.Logger.Debug("Decodificando línea: " + linea)
 	partes := strings.Fields(linea)
 	if len(partes) == 0 {
 		return Instruccion{Nombre: "", Operandos: []string{}}
@@ -27,17 +27,17 @@ func Decode(linea string) Instruccion {
 }
 
 func Execute(instr Instruccion) {
-	switch instr.Identificador {
+	switch instr.Nombre {
 	case "NO_OP":
 		logger.Debugf("Ejecutando NO_OP")
 		time.Sleep(500 * time.Millisecond) // Simula una operación vacía
 	case "I/O":
-		logger.Debugf("Ejecutando I/O con parámetro: %s", instr.Param1)
+		logger.Debugf("Ejecutando I/O con parámetro: %s", instr.Operandos[0])
 		// Acá simplemente logueamos. En el CP3 deberás hacer la petición real.
 	case "EXIT":
 		logger.Debugf("Ejecutando EXIT")
 		// Acá marcarías la finalización del proceso. Por ahora, solo log.
 	default:
-		logger.Debugf("Instrucción no reconocida: %s", instr.Identificador)
+		logger.Debugf("Instrucción no reconocida: %s", instr.Operandos[0])
 	}
 }

@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -37,4 +38,8 @@ func InitLogger(logLevel string) {
 
 	handler := slog.NewTextHandler(file, &slog.HandlerOptions{Level: lvl})
 	Logger = slog.New(handler)
+}
+
+func Debugf(format string, a ...interface{}) {
+	fmt.Printf("[DEBUG] "+format+"\n", a...)
 }

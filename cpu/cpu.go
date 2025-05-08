@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
-    "github.com/sisoputnfrba/tp-golang/cpu/utils"
+	"github.com/sisoputnfrba/tp-golang/cpu/utils"
 )
 
 // Esta función maneja solicitudes en /handshake
@@ -27,8 +28,8 @@ func main() {
 		log.Fatal("No se pudo iniciar el servidor CPU: ", err)
 	}
 	// Inicializa el logger
-	InitLogger("DEBUG") // o "INFO"
-	Logger.Info(" CPU iniciada correctamente")
+	logger.InitLogger("DEBUG") // o "INFO"
+	logger.Logger.Info(" CPU iniciada correctamente")
 
 	//Prueba de decodificacion
 	lineas := []string{
@@ -40,8 +41,13 @@ func main() {
 	}
 
 	for _, linea := range lineas {
-		instr := Decode(linea)
+		instr := utils.Decode(linea)
 		fmt.Printf("Instrucción: %s, Operandos: %v\n", instr.Nombre, instr.Operandos)
 	}
-
+	//prueba de execute
+	for _, linea := range lineas {
+		instr := utils.Decode(linea)
+		fmt.Printf("Instrucción: %s, Operandos: %v\n", instr.Nombre, instr.Operandos)
+		utils.Execute(instr)
+	}
 }
