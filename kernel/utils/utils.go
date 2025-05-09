@@ -33,6 +33,7 @@ func CrearProcesoInicial(args []string) {
 	// Crear proceso con PID 1 y estado NEW
 	proceso := CrearPCB(1, "NEW")
 	ColaNew = append(ColaNew, proceso)
+	CanalReady <- struct{}{}
 	log.Printf("🧪 Proceso inicial agregado a Cola NEW: %+v (Archivo: %s, Tamaño: %d)\n", proceso, archivo, tamanio)
 
 	// Enviarlo a Memoria
@@ -105,6 +106,7 @@ func EnviarProcesoAMemoria(pid int, tamanio int) {
 var ColaNew []PCB
 var ColaReady []PCB
 var ColaBlocked []PCB
+var CanalReady = make(chan struct{}, 100) // buffer con capacidad 100
 
 // -----------------------------------------------------------------------------
 // Planificador de Largo Plazo: mueve procesos de NEW a READY automáticamente
@@ -125,6 +127,7 @@ func PlanificadorLargoPlazo() {
 
 			// Agregamos el proceso a la cola READY
 			ColaReady = append(ColaReady, proceso)
+			CanalReady <- struct{}{}
 
 			// Mostramos en consola que hicimos el movimiento
 			fmt.Printf("➡️ Planificador: Proceso PID %d movido de NEW a READY\n", proceso.PID)
@@ -162,6 +165,10 @@ func DespacharProcesoACPU(pcb PCB) bool {
 
 func PlanificadorCortoPlazo() {
 	for {
+		// 🔕 Esperamos señal de que hay algo en READY
+		<-CanalReady
+
+		// 🔄 Procesamos si hay algo (puede no haber si fue falso positivo)
 		if len(ColaReady) > 0 {
 			// Tomamos el primer proceso READY
 			proceso := ColaReady[0]
@@ -169,16 +176,16 @@ func PlanificadorCortoPlazo() {
 
 			// Intentamos despacharlo a la CPU
 			if DespacharProcesoACPU(proceso) {
-				// Si se despachó correctamente, cambiamos su estado a RUNNING
+				// Cambiamos su estado a RUNNING
 				proceso.EstadoActual = "RUNNING"
-				fmt.Printf("⚙️ Planificador: Proceso PID %d está ahora en RUNNING\n", proceso.PID)
+				fmt.Printf("Planificador: Proceso PID %d está ahora en RUNNING\n", proceso.PID)
 			} else {
-				// Si falló, lo devolvemos al principio de la cola
+				// Si falló, lo devolvemos al principio y reenviamos señal
 				ColaReady = append([]PCB{proceso}, ColaReady...)
-				fmt.Printf("❌ No se pudo despachar el proceso PID %d, vuelve a READY\n", proceso.PID)
+				CanalReady <- struct{}{}
+				fmt.Printf("No se pudo despachar el proceso PID %d, vuelve a READY\n", proceso.PID)
 			}
 		}
-		time.Sleep(2 * time.Second)
 	}
 }
 
@@ -233,6 +240,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
 			pcb.EstadoActual = "READY"
 			ColaReady = append(ColaReady, pcb)
+			CanalReady <- struct{}{}
 			log.Printf("Proceso PID %d desbloqueado y movido a READY", data.PID)
 			break
 		}
