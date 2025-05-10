@@ -28,6 +28,8 @@ func iniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	fmt.Printf("1")
+
 	// Leer archivo de configuración
 	config := utils.LeerConfig("kernel/config.json")
 
@@ -36,18 +38,28 @@ func main() {
 	configg := utils.CargarConfig(rutaConfig)
 	// Guardar en una variable global si querés que esté disponible en todo el kernel
 	globals.ConfigGlobal = configg
+	fmt.Printf("2")
 
+	utils.CPUsDisponibles = make(chan struct{}, 100)
+	utils.CPUsDisponibles <- struct{}{}    // la ponemos como libre
+
+	fmt.Printf("3")
 	// Inicializar logger con el nivel definido en config.json
 	InitLogger(config.LogLevel)
 	Logger.Info("Kernel iniciado correctamente")
 
+	fmt.Printf("4")
+
 	// Insertar esta línea después de leer la config y antes de los handshakes
 	utils.CrearProcesoInicial(os.Args)
 
+	fmt.Printf("5")
+
 	// Handshakes de inicio: verificar conexión con CPU, Memoria e IO
-	utils.HacerHandshake("CPU", config.IPCPU, config.PuertoCPU)
+	utils.HacerHandshake("CPU", config.IPCPU, config.PuertoCPU)//no
 	utils.HacerHandshake("Memoria", config.IPMemoria, config.PuertoMemoria)
-	utils.HacerHandshake("IO", config.IPIO, config.PuertoIO)
+	utils.HacerHandshake("IO", config.IPIO, config.PuertoIO)//no
+
 
 	// Registrar las rutas (endpoints) que va a manejar el Kernel
 	http.HandleFunc("/handshake", utils.ManejarHandshake)
@@ -63,7 +75,7 @@ func main() {
 			log.Fatal("No se pudo iniciar el servidor HTTP:", err)
 		}
 	}()
-
+	Logger.Info("vamos a iniciar los planificadores")
 	go utils.PlanificadorLargoPlazo()
 	go utils.PlanificadorCortoPlazo()
 

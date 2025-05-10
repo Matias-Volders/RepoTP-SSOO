@@ -11,8 +11,6 @@ import (
 	"os"
 	"strconv"
 
-	"time"
-
 	"github.com/sisoputnfrba/tp-golang/kernel/globals"
 )
 
@@ -34,7 +32,7 @@ func CrearProcesoInicial(args []string) {
 	// Crear proceso con PID 1 y estado NEW
 	proceso := CrearPCB(1, "NEW")
 	ColaNew = append(ColaNew, proceso)
-	CanalReady <- struct{}{}
+	CanalNew <- struct{}{}
 	log.Printf("Proceso inicial agregado a Cola NEW: %+v (Archivo: %s, Tamaño: %d)\n", proceso, archivo, tamanio)
 
 	// Enviarlo a Memoria
@@ -108,6 +106,8 @@ var ColaNew []PCB
 var ColaReady []PCB
 var ColaBlocked []PCB
 var CanalReady = make(chan struct{}, 100) // buffer con capacidad 100
+var CanalNew = make(chan struct{}, 100)   // buffer con capacidad 100
+var CPUsDisponibles chan struct{}
 
 // -----------------------------------------------------------------------------
 // Planificador de Largo Plazo: mueve procesos de NEW a READY automáticamente
@@ -115,27 +115,22 @@ var CanalReady = make(chan struct{}, 100) // buffer con capacidad 100
 
 func PlanificadorLargoPlazo() {
 	for {
-		// Verificamos si hay procesos en la cola NEW
-		if len(ColaNew) > 0 {
-			// Tomamos el primer proceso de la cola NEW
-			proceso := ColaNew[0]
+		<-CanalNew
+		// Tomamos el primer proceso de la cola NEW
+		proceso := ColaNew[0]
 
-			// Sacamos el proceso de la cola NEW
-			ColaNew = ColaNew[1:]
+		// Sacamos el proceso de la cola NEW
+		ColaNew = ColaNew[1:]
 
-			// Cambiamos su estado a READY
-			proceso.EstadoActual = "READY"
+		// Cambiamos su estado a READY
+		proceso.EstadoActual = "READY"
 
-			// Agregamos el proceso a la cola READY
-			ColaReady = append(ColaReady, proceso)
-			CanalReady <- struct{}{}
+		// Agregamos el proceso a la cola READY
+		ColaReady = append(ColaReady, proceso)
+		CanalReady <- struct{}{}
 
-			// Mostramos en consola que hicimos el movimiento
-			fmt.Printf("➡Planificador: Proceso PID %d movido de NEW a READY\n", proceso.PID)
-		}
-
-		// Dormimos 1 segundo antes de volver a revisar
-		time.Sleep(1 * time.Second)
+		// Mostramos en consola que hicimos el movimiento
+		fmt.Printf("➡Planificador: Proceso PID %d movido de NEW a READY\n", proceso.PID)
 	}
 }
 
@@ -166,26 +161,28 @@ func DespacharProcesoACPU(pcb PCB) bool {
 
 func PlanificadorCortoPlazo() {
 	for {
-		// Esperamos señal de que hay algo en READY
+		fmt.Printf("espero un proceso")
+		//gay un proceso en cola ready
 		<-CanalReady
+		fmt.Printf("espero cpu libre")
+		// Hay CPU disponible
+		<-CPUsDisponibles
+		fmt.Printf("tengo cpu libre")
 
-		// Procesamos si hay algo (puede no haber si fue falso positivo)
-		if len(ColaReady) > 0 {
-			// Tomamos el primer proceso READY
-			proceso := ColaReady[0]
-			ColaReady = ColaReady[1:]
+		// Tomamos el primer proceso READY
+		proceso := ColaReady[0]
+		ColaReady = ColaReady[1:]
 
-			// Intentamos despacharlo a la CPU
-			if DespacharProcesoACPU(proceso) {
-				// Cambiamos su estado a RUNNING
-				proceso.EstadoActual = "RUNNING"
-				fmt.Printf("Planificador: Proceso PID %d está ahora en RUNNING\n", proceso.PID)
-			} else {
-				// Si falló, lo devolvemos al principio y reenviamos señal
-				ColaReady = append([]PCB{proceso}, ColaReady...)
-				CanalReady <- struct{}{}
-				fmt.Printf("No se pudo despachar el proceso PID %d, vuelve a READY\n", proceso.PID)
-			}
+		// Intentamos despacharlo a la CPU
+		if DespacharProcesoACPU(proceso) {
+			proceso.EstadoActual = "RUNNING"
+			fmt.Printf("Planificador: Proceso PID %d está ahora en RUNNING\n", proceso.PID)
+		} else {
+			// Falló el despacho, volvemos a ponerlo en READY
+			ColaReady = append([]PCB{proceso}, ColaReady...)
+			CanalReady <- struct{}{}      // Volvemos a señalar que hay uno en READY
+			CPUsDisponibles <- struct{}{} // Devolvemos la CPU
+			fmt.Printf("No se pudo despachar el proceso PID %d, vuelve a READY\n", proceso.PID)
 		}
 	}
 }
@@ -241,6 +238,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
 			pcb.EstadoActual = "READY"
 			ColaReady = append(ColaReady, pcb)
+			CPUsDisponibles <- struct{}{} // liberar la CPU
 			CanalReady <- struct{}{}
 			log.Printf("Proceso PID %d desbloqueado y movido a READY", data.PID)
 			break
