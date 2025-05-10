@@ -1,4 +1,3 @@
-// memoria/memoria.go
 package main
 
 import (
@@ -6,6 +5,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/sisoputnfrba/tp-golang/memoria/logger"
 	"github.com/sisoputnfrba/tp-golang/memoria/utils"
 )
 
@@ -17,12 +17,14 @@ func main() {
 	}
 
 	// Iniciar logger
-	InitLogger("INFO")
-	log.Println("📡 Memoria escuchando en puerto 8002...")
+	logger.InitLogger("DEBUG")
+	log.Println(" Memoria escuchando en puerto 8002...")
 
 	// Registrar endpoints
 	http.HandleFunc("/init", utils.ManejarInit)
 	http.HandleFunc("/fetch", utils.HandlerFetch)
+	http.HandleFunc("/handshake", utils.ManejarHandshake)
+	http.HandleFunc("/lectura", utils.HandlerLectura)
 
 	// Iniciar servidor HTTP
 	fmt.Println("Memoria escuchando en puerto 8002...")

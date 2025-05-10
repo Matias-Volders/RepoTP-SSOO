@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/sisoputnfrba/tp-golang/memoria/logger"
 )
 
 // Config representa la configuración leída desde config.json
@@ -43,6 +46,37 @@ type ProcesoParaMemoria struct {
 	Archivo string `json:"archivo"`
 }
 
+// Handler para /handshake
+func ManejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
+	fmt.Fprintln(respuesta, "Hola, soy la Memoria")
+	log.Println(" Handshake realizado con otro módulo")
+}
+
+// Estructura para manejar solicitudes de lectura de memoria
+type LecturaMemoria struct {
+	Direccion int `json:"direccion"`
+	PID       int `json:"pid"`
+}
+
+// Handler para /lectura
+func HandlerLectura(w http.ResponseWriter, r *http.Request) {
+	var pedido LecturaMemoria
+	err := json.NewDecoder(r.Body).Decode(&pedido)
+	if err != nil {
+		http.Error(w, "Error al decodificar el JSON", http.StatusBadRequest)
+		return
+	}
+
+	//  Log obligatorio: Escritura/Lectura en espacio de usuario
+	logger.Logger.Info(
+		"Lectura en espacio de usuario",
+		slog.Int("PID", pedido.PID),
+		slog.Int("Dir.Física", pedido.Direccion),
+		slog.Int("Tamaño", 1),
+	)
+	fmt.Fprintf(w, "Valor leído de dirección %d", pedido.Direccion)
+}
+
 // ManejarInit maneja la inicialización de procesos
 func ManejarInit(w http.ResponseWriter, r *http.Request) {
 	var proceso ProcesoParaMemoria
@@ -73,12 +107,17 @@ func ManejarInit(w http.ResponseWriter, r *http.Request) {
 	instrucciones := strings.Split(string(datos), "\n")
 	InstruccionesPorProceso[proceso.PID] = instrucciones
 
-	log.Printf("✅ Proceso aceptado PID: %d - Líneas: %d", proceso.PID, len(instrucciones))
+	// ✅ Log obligatorio: Proceso Creado
+	logger.Logger.Info(
+		"Proceso creado",
+		slog.Int("PID", proceso.PID),
+		slog.Int("Tamaño", proceso.Tamanio),
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"mensaje": "Proceso aceptado",
-		"pid":     proceso.PID,
+		"mensaje":       fmt.Sprintf("Proceso PID %d aceptado", proceso.PID),
+		"espacio_libre": config.TamanioMemoria - proceso.Tamanio,
 	})
 }
 
@@ -104,7 +143,13 @@ func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	instruccion := instrucciones[req.PC]
-	log.Printf("FETCH - PID: %d PC: %d -> %s", req.PID, req.PC, instruccion)
+	// ✅ Log obligatorio: Obtener instrucción
+	logger.Logger.Info(
+		"Obtener instrucción",
+		slog.Int("PID", req.PID),
+		slog.Int("PC", req.PC),
+		slog.String("Instrucción", instruccion),
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
