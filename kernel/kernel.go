@@ -28,7 +28,7 @@ func iniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
-	// 📥 Leer archivo de configuración
+	// Leer archivo de configuración
 	config := utils.LeerConfig("kernel/config.json")
 
 	//utilizamos para poder usar links dinamicamente
@@ -37,24 +37,24 @@ func main() {
 	// Guardar en una variable global si querés que esté disponible en todo el kernel
 	globals.ConfigGlobal = configg
 
-	// 🪵 Inicializar logger con el nivel definido en config.json
+	// Inicializar logger con el nivel definido en config.json
 	InitLogger(config.LogLevel)
 	Logger.Info("Kernel iniciado correctamente")
 
-	// 👇 Insertar esta línea después de leer la config y antes de los handshakes
+	// Insertar esta línea después de leer la config y antes de los handshakes
 	utils.CrearProcesoInicial(os.Args)
 
-	// 🔗 Handshakes de inicio: verificar conexión con CPU, Memoria e IO
+	// Handshakes de inicio: verificar conexión con CPU, Memoria e IO
 	utils.HacerHandshake("CPU", config.IPCPU, config.PuertoCPU)
 	utils.HacerHandshake("Memoria", config.IPMemoria, config.PuertoMemoria)
 	utils.HacerHandshake("IO", config.IPIO, config.PuertoIO)
 
-	// 🌐 Registrar las rutas (endpoints) que va a manejar el Kernel
+	// Registrar las rutas (endpoints) que va a manejar el Kernel
 	http.HandleFunc("/handshake", utils.ManejarHandshake)
 	http.HandleFunc("/iniciar_proceso", iniciarProcesoHandler)
 	http.HandleFunc("/io_finalizado", utils.IoFinalizadoHandler)
 
-	// 🚀 Levantar el servidor HTTP en una goroutine para que no bloquee el main
+	// Levantar el servidor HTTP en una goroutine para que no bloquee el main
 	Logger.Info("Kernel escuchando en puerto 8001")
 	go func() {
 		err := http.ListenAndServe(":8001", nil)
@@ -67,6 +67,7 @@ func main() {
 	go utils.PlanificadorLargoPlazo()
 	go utils.PlanificadorCortoPlazo()
 
+	go utils.EscucharComandosPorConsola()
 	// 🛑 Evitar que el main termine (el select vacío mantiene vivo el programa)
 	select {}
 }
