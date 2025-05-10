@@ -1,7 +1,6 @@
 package utils
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -11,7 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
+
 	"time"
 
 	"github.com/sisoputnfrba/tp-golang/kernel/globals"
@@ -299,114 +298,3 @@ func ConstruirDirecciones(cfg globals.Config) map[string]string {
 	}
 }
 */
-
-// --------------------------------------------------------------------------------------------------------
-// Ejecucion de un archivo de texto con instrucciones
-// --------------------------------------------------------------------------------------------------------
-func eliminarDeColas(pid int) {
-	// Cola NEW
-	for i, p := range ColaNew {
-		if p.PID == pid {
-			ColaNew = append(ColaNew[:i], ColaNew[i+1:]...)
-			break
-		}
-	}
-	// Cola READY
-	for i, p := range ColaReady {
-		if p.PID == pid {
-			ColaReady = append(ColaReady[:i], ColaReady[i+1:]...)
-			break
-		}
-	}
-	// Cola BLOCKED
-	for i, p := range ColaBlocked {
-		if p.PID == pid {
-			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
-			break
-		}
-	}
-}
-
-var contadorPID = 2
-
-func GenerarNuevoPID() int {
-	pid := contadorPID
-	contadorPID++
-	return pid
-}
-
-func IniciarProcesoDesdeArchivo(path string) {
-	instrucciones, err := os.ReadFile(path)
-	if err != nil {
-		log.Println("Error leyendo archivo:", err)
-		return
-	}
-
-	nuevoPID := GenerarNuevoPID()
-	pcb := CrearPCB(nuevoPID, "NEW")
-	pcb.Instrucciones = strings.Split(string(instrucciones), "\n")
-
-	ColaNew = append(ColaNew, pcb)
-
-	EnviarProcesoAMemoria(pcb.PID, 64) // fijate si querés leer tamaño también
-	CanalReady <- struct{}{}           // avisar al planificador largo
-}
-
-func FinalizarProceso(pid int) {
-	url := fmt.Sprintf("http://%s:%d/finalizar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
-
-	data := map[string]int{"pid": pid}
-	jsonData, _ := json.Marshal(data)
-
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	if err != nil {
-
-		return
-	}
-	defer resp.Body.Close()
-
-	// Eliminar de todas las colas
-	eliminarDeColas(pid)
-
-}
-
-func EscucharComandosPorConsola() {
-	scanner := bufio.NewScanner(os.Stdin)
-
-	for {
-		fmt.Print(">> ")
-		if !scanner.Scan() {
-			break
-		}
-
-		linea := scanner.Text()
-		partes := strings.Fields(linea)
-		if len(partes) == 0 {
-			continue
-		}
-
-		switch partes[0] {
-		case "iniciar_proceso":
-			if len(partes) != 2 {
-				fmt.Println("Uso: iniciar_proceso [archivo_pseudocodigo]")
-				continue
-			}
-			IniciarProcesoDesdeArchivo(partes[1])
-
-		case "finalizar_proceso":
-			if len(partes) != 2 {
-				fmt.Println("Uso: finalizar_proceso [pid]")
-				continue
-			}
-			pid, err := strconv.Atoi(partes[1])
-			if err != nil {
-				fmt.Println("PID inválido")
-				continue
-			}
-			FinalizarProceso(pid)
-
-		default:
-			fmt.Println("Comando no reconocido:", partes[0])
-		}
-	}
-}

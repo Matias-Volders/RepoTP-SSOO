@@ -67,7 +67,6 @@ func main() {
 	go utils.PlanificadorLargoPlazo()
 	go utils.PlanificadorCortoPlazo()
 
-	go utils.EscucharComandosPorConsola()
 	// 🛑 Evitar que el main termine (el select vacío mantiene vivo el programa)
 	select {}
 }
