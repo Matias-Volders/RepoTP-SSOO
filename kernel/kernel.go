@@ -78,7 +78,10 @@ func main() {
 	Logger.Info("vamos a iniciar los planificadores")
 	go utils.PlanificadorLargoPlazo()
 	go utils.PlanificadorCortoPlazo()
-
+	
+	//endpoint para recibir lo que la CPU le dice cuando termina de ejecutar un proceso.
+	http.HandleFunc("/cpu_finalizo", utils.ProcesoDesdeCPUHandler)
+	
 	// 🛑 Evitar que el main termine (el select vacío mantiene vivo el programa)
 	select {}
 }
