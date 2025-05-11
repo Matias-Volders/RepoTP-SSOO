@@ -296,3 +296,77 @@ func ConstruirDirecciones(cfg globals.Config) map[string]string {
 	}
 }
 */
+
+// -----------------------------------------------------------------------------
+// Recibir lo que la CPU le dice cuando termina de ejecutar un proceso.
+// -----------------------------------------------------------------------------
+
+/*
+Esta función va a:
+
+Leer el PID y el motivo.
+
+Buscar el PCB correspondiente.
+
+Decidir la acción (EXIT, IO, etc.).
+
+Actualizar colas/estados/logs.
+*/
+
+var CPUsDisponibles = make(chan struct{}, 100)
+
+func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
+	var datos struct {
+		PID    int    `json:"pid"`
+		Motivo string `json:"motivo"` // "EXIT", "IO", "YIELD", etc.
+	}
+	_ = json.NewDecoder(r.Body).Decode(&datos)
+
+	pid := datos.PID
+	motivo := datos.Motivo
+
+	// Buscar el proceso por PID en alguna de las colas (READY, RUNNING, etc.)
+	// Idealmente, deberías tener una lista de RUNNING para más precisión.
+
+	var proceso *PCB
+	for i := range ColaReady {
+		if ColaReady[i].PID == pid {
+			proceso = &ColaReady[i]
+			break
+		}
+	}
+
+	if proceso == nil {
+		//Logger.Error("No se encontró el proceso que devolvió la CPU", "pid", pid)
+		fmt.Printf("No se encontró el proceso que devolvió la CPU (%d)", pid)
+		return
+	}
+
+	switch motivo {
+	case "EXIT":
+		proceso.EstadoActual = "EXIT"
+		//Logger.Info(fmt.Sprintf("## (%d) - Finaliza el proceso", pid))
+		fmt.Printf("## (%d) - Finaliza el proceso", pid)
+		CPUsDisponibles <- struct{}{} // liberar CPU
+
+	case "IO":
+		proceso.EstadoActual = "BLOCKED"
+		ColaBlocked = append(ColaBlocked, *proceso)
+		EnviarIO(pid, 2500) // Ejemplo: 2500 ms fijo
+		//Logger.Info(fmt.Sprintf("## (%d) - Bloqueado por IO: DISCO", pid))
+		fmt.Printf("## (%d) - Bloqueado por IO: DISCO", pid)
+	case "YIELD", "NOOP":
+		proceso.EstadoActual = "READY"
+		ColaReady = append(ColaReady, *proceso)
+		CanalReady <- struct{}{}
+		//Logger.Info(fmt.Sprintf("## (%d) - Devuelto a READY tras ejecución", pid))
+		fmt.Printf("## (%d) - Devuelto a READY tras ejecución", pid)
+		CPUsDisponibles <- struct{}{}
+
+	default:
+		//Logger.Warn("Motivo desconocido recibido desde CPU", "motivo", motivo)
+		fmt.Printf("Motivo desconocido recibido desde CPU: %s\n", motivo)
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
