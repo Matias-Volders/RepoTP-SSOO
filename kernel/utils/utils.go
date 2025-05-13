@@ -107,7 +107,7 @@ var ColaReady []PCB
 var ColaBlocked []PCB
 var CanalReady = make(chan struct{}, 100) // buffer con capacidad 100
 var CanalNew = make(chan struct{}, 100)   // buffer con capacidad 100
-var CPUsDisponibles chan struct{}
+var CPUsDisponibles = make(chan struct{}, 100)
 
 // -----------------------------------------------------------------------------
 // Planificador de Largo Plazo: mueve procesos de NEW a READY automáticamente
@@ -313,7 +313,7 @@ Decidir la acción (EXIT, IO, etc.).
 Actualizar colas/estados/logs.
 */
 
-var CPUsDisponibles = make(chan struct{}, 100)
+
 
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
