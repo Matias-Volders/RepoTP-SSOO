@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 
@@ -16,8 +17,11 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 
 // Función principal
 func main() {
+	logger.InitLogger("DEBUG")
+
 	// Asocia la URL "/handshake" con la función manejarHandshake
 	http.HandleFunc("/handshake", manejarHandshake)
+	http.HandleFunc("/instruccion", manejarInstruccion)
 
 	// Imprime en consola que se levantó el servidor
 	fmt.Println("CPU escuchando en el puerto 8004...")
@@ -50,4 +54,25 @@ func main() {
 		fmt.Printf("Instrucción: %s, Operandos: %v\n", instr.Nombre, instr.Operandos)
 		utils.Execute(instr)
 	}
+}
+
+func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "Error leyendo el cuerpo", http.StatusBadRequest)
+		return
+	}
+
+	linea := string(body)
+	logger.Logger.Info("Instrucción recibida", "linea", linea)
+
+	instr := utils.Decode(linea)
+	utils.Execute(instr)
+
+	fmt.Fprintln(w, "Instrucción procesada correctamente")
 }
