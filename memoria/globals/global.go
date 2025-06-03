@@ -10,3 +10,4 @@ type Config struct {
 
 // Variable global
 var configmemoria *Config
+var MemoriaListo = make(chan struct{})

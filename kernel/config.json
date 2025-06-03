@@ -2,7 +2,7 @@
     "ip_memoria": "127.0.0.1",
     "puerto_memoria": 8002,
     "puerto_kernel": 8001,
-
+    
 
     
     "log_level": "INFO"

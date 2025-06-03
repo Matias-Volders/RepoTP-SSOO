@@ -34,16 +34,39 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logger.Logger.Info("Recibí proceso para ejecutar", "PID", pcb.PID)
+	logger.Logger.Info("Recibí proceso para ejecutar", "PID", pcb.PID, "PC", pcb.PC)
 
-	// Simulás una ejecución básica, como por ejemplo NOOP
-	instr := utils.Instruccion{Nombre: "NO_OP"}
-	utils.Execute(instr)
+	memoriaURL := "http://127.0.0.1:8002" // O usá config si ya lo tenés cargado
 
-	// Notificás al Kernel que el proceso terminó (motivo fijo por ahora)
-	notificarFinEjecucion(pcb.PID, "NOOP")
+	for {
+		// 1. Fetch
+		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
+		if err != nil {
+			logger.Logger.Error("Error al hacer fetch a Memoria", "error", err)
+			http.Error(w, "Error en fetch", http.StatusInternalServerError)
+			return
+		}
 
-	w.WriteHeader(http.StatusOK)
+		// 2. Decode
+		instr := utils.Decode(instrStr)
+		logger.Logger.Info("Instrucción obtenida", "Nombre", instr.Nombre, "Operandos", instr.Operandos)
+
+		// 3. Execute
+		utils.Execute(instr)
+
+		// 4. Verificar tipo de instrucción y notificar
+		switch instr.Nombre {
+		case "EXIT":
+			notificarFinEjecucion(pcb.PID, "EXIT")
+			return
+		case "I/O":
+			notificarFinEjecucion(pcb.PID, "IO")
+			return
+		default:
+			notificarFinEjecucion(pcb.PID, "NOOP")
+			pcb.PC++
+		}
+	}
 }
 
 func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
@@ -71,41 +94,23 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 func main() {
 	logger.InitLogger("DEBUG")
 
-	// Asocia la URL "/handshake" con la función manejarHandshake
+	// Realizar handshake con el Kernel
+	handshake := map[string]interface{}{
+		"modulo": "CPU",
+		"ip":     "127.0.0.1",
+		"puerto": 8004,
+	}
+	jsonData, _ := json.Marshal(handshake)
+	http.Post("http://localhost:8001/handshake", "application/json", bytes.NewBuffer(jsonData))
+
+	// Asocia las rutas
 	http.HandleFunc("/handshake", manejarHandshake)
 	http.HandleFunc("/instruccion", manejarInstruccion)
 	http.HandleFunc("/exec", manejarExec)
 
-	// Imprime en consola que se levantó el servidor
 	fmt.Println("CPU escuchando en el puerto 8004...")
-
-	// Inicia el servidor HTTP en el puerto 8004
 	err := http.ListenAndServe(":8004", nil)
 	if err != nil {
 		log.Fatal("No se pudo iniciar el servidor CPU: ", err)
-	}
-	// Inicializa el logger
-	logger.InitLogger("DEBUG") // o "INFO"
-	logger.Logger.Info(" CPU iniciada correctamente")
-
-	//Prueba de decodificacion
-	lineas := []string{
-		"NO_OP",
-		"I/O 5",
-		"READ 0x01",
-		"WRITE 0x02",
-		"COPY 0x03 0x04",
-	}
-
-	for _, linea := range lineas {
-		instr := utils.Decode(linea)
-		fmt.Printf("Instrucción: %s, Operandos: %v\n", instr.Nombre, instr.Operandos)
-	}
-
-	//prueba de execute
-	for _, linea := range lineas {
-		instr := utils.Decode(linea)
-		fmt.Printf("Instrucción: %s, Operandos: %v\n", instr.Nombre, instr.Operandos)
-		utils.Execute(instr)
 	}
 }

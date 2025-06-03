@@ -13,11 +13,14 @@ func main() {
 	// Cargar configuración
 	err := utils.CargarConfig("memoria/config.json")
 	if err != nil {
-		log.Fatalf("❌ Error al cargar configuración: %v", err)
+		log.Fatalf("Error al cargar configuración: %v", err)
 	}
 
 	// Iniciar logger
 	logger.InitLogger("DEBUG")
+	go func() {
+		utils.HacerHandshakeConKernelBloqueante()
+	}()	
 	log.Println(" Memoria escuchando en puerto 8002...")
 
 	// Registrar endpoints
@@ -30,7 +33,7 @@ func main() {
 	fmt.Println("Memoria escuchando en puerto 8002...")
 	err = http.ListenAndServe(":8002", nil)
 	if err != nil {
-		log.Printf("❌ No se pudo iniciar el servidor: %v", err)
+		log.Printf("No se pudo iniciar el servidor: %v", err)
 		log.Fatal("No se pudo iniciar el servidor Memoria:", err)
 	}
 }

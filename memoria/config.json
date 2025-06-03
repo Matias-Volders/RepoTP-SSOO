@@ -1,8 +1,10 @@
 {
-    "ip_memoria": "127.0.0.1",
     "puerto_memoria": 8002,
-    
-    "tamanio_de_memoria": 4096,
-    "scripts_path": "/home/utnso/scripts/",
-    "page_size": 64
-}
+    "ip_memoria": "127.0.0.1",
+    "tamanio_de_memoria": 1024,
+    "page_size": 64,
+    "scripts_path": "./scripts",
+    "ip_kernel": "127.0.0.1",
+    "puerto_kernel": 8001
+  }
+  

@@ -58,11 +58,32 @@ func HacerHandshake(nombre string, ip string, puerto int) {
 	log.Printf("Handshake con %s: %s\n", nombre, string(cuerpo))
 }
 
-// Esta función se va a ejecutar cuando alguien haga una solicitud a /handshake y va a responder "soy el kernel"
-func ManejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
-	fmt.Fprintln(respuesta, "Hola, soy el Kernel")
-}
+func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
+	var datos struct {
+		Modulo string `json:"modulo"`
+		IP     string `json:"ip"`
+		Puerto int    `json:"puerto"`
+	}
 
+	err := json.NewDecoder(r.Body).Decode(&datos)
+	if err != nil {
+		http.Error(w, "Error leyendo el handshake", http.StatusBadRequest)
+		return
+	}
+
+	switch datos.Modulo {
+	case "Memoria":
+		globals.MemoriaListo <- struct{}{}
+	case "CPU":
+		globals.IPCPU = datos.IP
+		globals.PuertoCPU = datos.Puerto
+	case "IO":
+		globals.IPIO = datos.IP
+		globals.PuertoIO = datos.Puerto
+	}
+
+	fmt.Fprintln(w, "Hola, soy el Kernel")
+}
 // -----------------------------------------------------------------------------
 // Función que manda un proceso a Memoria para que lo cree si se puede
 // -----------------------------------------------------------------------------
@@ -115,7 +136,9 @@ var CPUsDisponibles = make(chan struct{}, 100)
 
 func PlanificadorLargoPlazo() {
 	for {
+		fmt.Printf(" Señal recibida en CanalNew1")
 		<-CanalNew
+		fmt.Printf(" Señal recibida en CanalNew2")
 		// Tomamos el primer proceso de la cola NEW
 		proceso := ColaNew[0]
 

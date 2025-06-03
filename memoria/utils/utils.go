@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
-
+	"bytes"
 	"github.com/sisoputnfrba/tp-golang/memoria/logger"
 )
 
@@ -20,6 +20,8 @@ type Config struct {
 	TamanioMemoria int    `json:"tamanio_de_memoria"`
 	PageSize       int    `json:"page_size"`
 	ScriptsPath    string `json:"scripts_path"`
+	IPKernel       string `json:"ip_kernel"`
+	PuertoKernel   int    `json:"puerto_kernel"`
 }
 
 var config Config
@@ -35,7 +37,7 @@ func CargarConfig(ruta string) error {
 	if err != nil {
 		return fmt.Errorf("error al decodificar el JSON: %v", err)
 	}
-	log.Printf("✅ Configuración cargada: %+v\n", config)
+	log.Printf("Configuración cargada: %+v\n", config)
 	return nil
 }
 
@@ -87,7 +89,7 @@ func ManejarInit(w http.ResponseWriter, r *http.Request) {
 
 	// Verificar espacio suficiente
 	if proceso.Tamanio > config.TamanioMemoria {
-		log.Printf("❌ No hay suficiente memoria para el proceso PID %d", proceso.PID)
+		log.Printf("No hay suficiente memoria para el proceso PID %d", proceso.PID)
 		w.WriteHeader(http.StatusInsufficientStorage)
 		json.NewEncoder(w).Encode(map[string]string{
 			"error": fmt.Sprintf("No hay suficiente espacio para el proceso PID %d", proceso.PID),
@@ -100,14 +102,14 @@ func ManejarInit(w http.ResponseWriter, r *http.Request) {
 	datos, err := os.ReadFile(rutaArchivo)
 	if err != nil {
 		http.Error(w, "Error al leer el archivo", http.StatusInternalServerError)
-		log.Printf("❌ Error al leer el archivo: %v", err)
+		log.Printf("Error al leer el archivo: %v", err)
 		return
 	}
 
 	instrucciones := strings.Split(string(datos), "\n")
 	InstruccionesPorProceso[proceso.PID] = instrucciones
 
-	// ✅ Log obligatorio: Proceso Creado
+	// Log obligatorio: Proceso Creado
 	logger.Logger.Info(
 		"Proceso creado",
 		slog.Int("PID", proceso.PID),
@@ -138,12 +140,12 @@ func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 	instrucciones, existe := InstruccionesPorProceso[req.PID]
 	if !existe || req.PC < 0 || req.PC >= len(instrucciones) {
 		http.Error(w, "Instrucción no encontrada", http.StatusNotFound)
-		log.Printf("❌ Instrucción no encontrada PID: %d PC: %d", req.PID, req.PC)
+		log.Printf("Instrucción no encontrada PID: %d PC: %d", req.PID, req.PC)
 		return
 	}
 
 	instruccion := instrucciones[req.PC]
-	// ✅ Log obligatorio: Obtener instrucción
+	// Log obligatorio: Obtener instrucción
 	logger.Logger.Info(
 		"Obtener instrucción",
 		slog.Int("PID", req.PID),
@@ -155,4 +157,43 @@ func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{
 		"instruccion": instruccion,
 	})
-}
+	}
+	func HacerHandshakeConKernelBloqueante() {
+		type intento struct{}
+		reintentar := make(chan intento, 1)
+		reintentar <- intento{} // Primer intento
+	
+		for range reintentar {
+			datos := map[string]interface{}{
+				"modulo": "Memoria",
+				"ip":     config.IPMemory,
+				"puerto": config.PortMemory,
+			}
+	
+			jsonData, err := json.Marshal(datos)
+			if err != nil {
+				log.Printf("❌ Error serializando handshake: %v", err)
+				return
+			}
+	
+			url := fmt.Sprintf("http://%s:%d/handshake", config.IPKernel, config.PuertoKernel)
+			resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+			if err != nil {
+				log.Println("Kernel no disponible aún, esperando próximo intento...")
+				go func() { reintentar <- intento{} }()
+				continue
+			}
+			defer resp.Body.Close()
+	
+			if resp.StatusCode != http.StatusOK {
+				log.Printf("Respuesta no esperada del Kernel: %d", resp.StatusCode)
+				go func() { reintentar <- intento{} }()
+				continue
+			}
+	
+			log.Println("Handshake enviado al Kernel correctamente")
+			return
+		}
+	}
+	
+	
