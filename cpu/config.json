@@ -4,5 +4,6 @@
     "ip_cpu": "127.0.0.1",
     "puerto_cpu": 8004,
     "ip_memoria": "127.0.0.1",
-    "puerto_memoria": 8002
+    "puerto_memoria": 8002,
+    "entradas_tlb": 4
 }

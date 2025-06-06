@@ -117,6 +117,10 @@ func main() {
 
 	logger.InitLogger("DEBUG")
 
+	config := utils.CargarConfig()
+	utils.InitTLB(config.EntradasTLB)
+	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
+
 	// Realizar handshake con el Kernel
 	handshake := map[string]interface{}{
 		"modulo": "CPU",

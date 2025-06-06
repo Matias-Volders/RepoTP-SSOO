@@ -1,6 +1,9 @@
 package utils
 
 import (
+	"encoding/json"
+	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -40,4 +43,31 @@ func Execute(instr Instruccion) {
 	default:
 		logger.Debugf("Instrucción no reconocida: %s", instr.Operandos[0])
 	}
+}
+
+type Config struct {
+	IPKernel      string `json:"ip_kernel"`
+	PuertoKernel  int    `json:"puerto_kernel"`
+	IPCPU         string `json:"ip_cpu"`
+	PuertoCPU     int    `json:"puerto_cpu"`
+	IPMemoria     string `json:"ip_memoria"`
+	PuertoMemoria int    `json:"puerto_memoria"`
+	EntradasTLB   int    `json:"entradas_tlb"`
+}
+
+var GlobalConfig Config
+
+func CargarConfig() Config {
+	file, err := os.Open("config.json")
+	if err != nil {
+		log.Fatalf("No se pudo abrir config.json: %v", err)
+	}
+	defer file.Close()
+
+	decoder := json.NewDecoder(file)
+	if err := decoder.Decode(&GlobalConfig); err != nil {
+		log.Fatalf("Error al parsear config.json: %v", err)
+	}
+
+	return GlobalConfig
 }
