@@ -7,10 +7,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 	"github.com/sisoputnfrba/tp-golang/cpu/utils"
 )
+
+var idCPU string
 
 // Esta función maneja solicitudes en /handshake
 func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
@@ -37,7 +40,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 	logger.Logger.Info("Recibí proceso para ejecutar", "PID", pcb.PID, "PC", pcb.PC)
 
 	memoriaURL := "http://127.0.0.1:8002" // O usá config si ya lo tenés cargado
-
+	kernelURL := "http://127.0.0.1:8001"
 	for {
 		// 1. Fetch
 		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
@@ -53,6 +56,8 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 
 		// 3. Execute
 		utils.Execute(instr)
+		logger.Logger.Info("EXECUTE", "ID_CPU", idCPU, "PID", pcb.PID, "Instruccion", instr.Nombre)
+		utils.Execute(instr)
 
 		// 4. Verificar tipo de instrucción y notificar
 		switch instr.Nombre {
@@ -66,6 +71,19 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			notificarFinEjecucion(pcb.PID, "NOOP")
 			pcb.PC++
 		}
+		// 5. CHECK INTERRUPT
+		interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
+		if err != nil {
+			logger.Logger.Error("Error al verificar interrupción", "error", err)
+		}
+		if interrumpido {
+			logger.Logger.Info("Proceso interrumpido por Kernel", "PID", pcb.PID, "ID_CPU", idCPU)
+			notificarFinEjecucion(pcb.PID, "INTERRUPCION")
+			return
+		}
+
+		// Si no fue interrumpido, avanzar PC
+		pcb.PC++
 	}
 }
 
@@ -92,6 +110,11 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 
 // Función principal
 func main() {
+	if len(os.Args) < 2 {
+		log.Fatal("Debe pasar el ID de la CPU como argumento ")
+	}
+	idCPU := os.Args[1]
+
 	logger.InitLogger("DEBUG")
 
 	// Realizar handshake con el Kernel
@@ -99,6 +122,7 @@ func main() {
 		"modulo": "CPU",
 		"ip":     "127.0.0.1",
 		"puerto": 8004,
+		"id":     idCPU,
 	}
 	jsonData, _ := json.Marshal(handshake)
 	http.Post("http://localhost:8001/handshake", "application/json", bytes.NewBuffer(jsonData))
