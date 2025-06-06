@@ -1,8 +1,11 @@
 package utils
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -70,4 +73,31 @@ func CargarConfig() Config {
 	}
 
 	return GlobalConfig
+}
+
+func HacerHandshakeConKernel(modulo string, ip string, puerto int) error {
+	datos := map[string]interface{}{
+		"modulo": modulo,
+		"ip":     ip,
+		"puerto": puerto,
+	}
+
+	jsonData, err := json.Marshal(datos)
+	if err != nil {
+		return fmt.Errorf("error serializando handshake: %w", err)
+	}
+
+	url := "http://127.0.0.1:8001/handshake" // IP y puerto del Kernel ACORDARSO DE PASARLO BIEN
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return fmt.Errorf("no se pudo contactar al Kernel: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("el Kernel respondió con status: %d", resp.StatusCode)
+	}
+
+	log.Println("✅ Handshake con Kernel enviado desde CPU")
+	return nil
 }

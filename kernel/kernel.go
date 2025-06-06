@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"log"
 	"net/http"
@@ -38,6 +39,8 @@ func main() {
 	InitLogger(config.LogLevel)
 	Logger.Info("Kernel iniciado correctamente")
 
+	utils.HacerHandshake("Memoria", config.IPMemoria, config.PuertoMemoria) //Es obligatorio
+
 	// Inicializar canales
 	utils.CPUsDisponibles = make(chan struct{}, 100)
 	utils.CPUsDisponibles <- struct{}{}
@@ -45,7 +48,7 @@ func main() {
 	// Registrar rutas (endpoints)
 	http.HandleFunc("/handshake", utils.ManejarHandshake)
 	http.HandleFunc("/iniciar_proceso", iniciarProcesoHandler)
-	http.HandleFunc("/io_finalizado", utils.IoFinalizadoHandler)
+	//http.HandleFunc("/io_finalizado", utils.IoFinalizadoHandler)
 	http.HandleFunc("/cpu_finalizo", utils.ProcesoDesdeCPUHandler)
 
 	// Levantar servidor HTTP en una goroutine
@@ -57,23 +60,23 @@ func main() {
 			log.Fatal("No se pudo iniciar el servidor HTTP:", err)
 		}
 	}()
-    fmt.Printf("1")
+
 	// Esperar handshake de Memoria antes de seguir
 	Logger.Info("Esperando conexión de Memoria...")
 	<-globals.MemoriaListo
-	
+
 	Logger.Info("Memoria conectada. Creando proceso inicial...")
 
+	fmt.Println("Presioná ENTER para iniciar el Planificador de Largo Plazo...")
+	bufio.NewReader(os.Stdin).ReadString('\n')
 
 	// Iniciar planificadores
 	Logger.Info("Iniciando planificadores")
 	go utils.PlanificadorLargoPlazo()
 	go utils.PlanificadorCortoPlazo()
 
-
 	// Crear el proceso inicial
 	utils.CrearProcesoInicial(os.Args)
-	
 
 	// Evitar que el main termine
 	select {}

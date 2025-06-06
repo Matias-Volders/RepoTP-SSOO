@@ -110,6 +110,16 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 
 // Función principal
 func main() {
+
+	//para q cargue su ip y puerto al kernel
+
+	go func() {
+		err := utils.HacerHandshakeConKernel("CPU", "127.0.0.1", 8004) // Reemplazá con tu IP y puerto si cambian
+		if err != nil {
+			logger.Logger.Error("No se pudo hacer handshake con el Kernel", "error", err)
+		}
+	}()
+
 	if len(os.Args) < 2 {
 		log.Fatal("Debe pasar el ID de la CPU como argumento ")
 	}
