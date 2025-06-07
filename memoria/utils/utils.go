@@ -9,7 +9,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"bytes"
+
+	//"bytes"
 	"github.com/sisoputnfrba/tp-golang/memoria/logger"
 )
 
@@ -157,25 +158,27 @@ func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{
 		"instruccion": instruccion,
 	})
-	}
+}
+
+/*
 	func HacerHandshakeConKernelBloqueante() {
 		type intento struct{}
 		reintentar := make(chan intento, 1)
 		reintentar <- intento{} // Primer intento
-	
+
 		for range reintentar {
 			datos := map[string]interface{}{
 				"modulo": "Memoria",
 				"ip":     config.IPMemory,
 				"puerto": config.PortMemory,
 			}
-	
+
 			jsonData, err := json.Marshal(datos)
 			if err != nil {
 				log.Printf("❌ Error serializando handshake: %v", err)
 				return
 			}
-	
+
 			url := fmt.Sprintf("http://%s:%d/handshake", config.IPKernel, config.PuertoKernel)
 			resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 			if err != nil {
@@ -184,16 +187,16 @@ func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			defer resp.Body.Close()
-	
+
 			if resp.StatusCode != http.StatusOK {
 				log.Printf("Respuesta no esperada del Kernel: %d", resp.StatusCode)
 				go func() { reintentar <- intento{} }()
 				continue
 			}
-	
+
 			log.Println("Handshake enviado al Kernel correctamente")
 			return
 		}
 	}
-	
-	
+
+*/

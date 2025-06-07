@@ -84,6 +84,7 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 
 	fmt.Fprintln(w, "Hola, soy el Kernel")
 }
+
 // -----------------------------------------------------------------------------
 // Función que manda un proceso a Memoria para que lo cree si se puede
 // -----------------------------------------------------------------------------
@@ -170,7 +171,7 @@ func DespacharProcesoACPU(pcb PCB) bool {
 
 	//url := "http://localhost:8004/exec"   (a borrar)
 	// Puerto de la CPU
-	url := fmt.Sprintf("http://%s:%d/exec", globals.ConfigGlobal.IPCPU, globals.ConfigGlobal.PuertoCPU)
+	url := fmt.Sprintf("http://127.0.0.1:%d/exec", 8004)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		log.Println("Error enviando proceso a CPU:", err)
@@ -214,6 +215,7 @@ func PlanificadorCortoPlazo() {
 // running-->blocked
 // -----------------------------------------------------------------------------
 
+/*
 func EnviarIO(pid int, tiempo int) {
 	pedido := struct {
 		PID    int `json:"pid"`
@@ -228,7 +230,7 @@ func EnviarIO(pid int, tiempo int) {
 	//(a borrar)
 	//resp, err := http.Post("http://localhost:8003/io", "application/json", bytes.NewBuffer(jsonData))
 
-	url := fmt.Sprintf("http://%s:%d/io", globals.ConfigGlobal.IPIO, globals.ConfigGlobal.PuertoIO)
+	url := fmt.Sprintf("http://%s:%d/io", globals.IPIO, globals.PuertoIO)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 
 	if err != nil {
@@ -268,6 +270,8 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+*/
 
 // -----------------------------------------------------------------------------
 // Estructura y función para leer config.json
@@ -336,8 +340,6 @@ Decidir la acción (EXIT, IO, etc.).
 Actualizar colas/estados/logs.
 */
 
-
-
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
 		PID    int    `json:"pid"`
@@ -375,7 +377,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	case "IO":
 		proceso.EstadoActual = "BLOCKED"
 		ColaBlocked = append(ColaBlocked, *proceso)
-		EnviarIO(pid, 2500) // Ejemplo: 2500 ms fijo
+		//EnviarIO(pid, 2500) // Ejemplo: 2500 ms fijo
 		//Logger.Info(fmt.Sprintf("## (%d) - Bloqueado por IO: DISCO", pid))
 		fmt.Printf("## (%d) - Bloqueado por IO: DISCO", pid)
 	case "YIELD", "NOOP":

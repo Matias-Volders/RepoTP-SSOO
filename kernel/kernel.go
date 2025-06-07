@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/sisoputnfrba/tp-golang/kernel/globals"
+	//"github.com/sisoputnfrba/tp-golang/kernel/globals"
 	"github.com/sisoputnfrba/tp-golang/kernel/utils"
 )
 
@@ -31,9 +31,12 @@ func iniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 func main() {
 	// Leer archivo de configuración
 	config := utils.LeerConfig("kernel/config.json")
-	rutaConfig := "kernel/config.json"
-	configg := utils.CargarConfig(rutaConfig)
-	globals.ConfigGlobal = configg
+
+	/*
+		rutaConfig := "kernel/config.json"
+		configg := utils.CargarConfig(rutaConfig)
+		globals.ConfigGlobal = configg
+	*/
 
 	// Inicializar logger
 	InitLogger(config.LogLevel)
@@ -61,10 +64,11 @@ func main() {
 		}
 	}()
 
-	// Esperar handshake de Memoria antes de seguir
-	Logger.Info("Esperando conexión de Memoria...")
-	<-globals.MemoriaListo
-
+	/*
+		// Esperar handshake de Memoria antes de seguir
+		Logger.Info("Esperando conexión de Memoria...")
+		<-globals.MemoriaListo
+	*/
 	Logger.Info("Memoria conectada. Creando proceso inicial...")
 
 	fmt.Println("Presioná ENTER para iniciar el Planificador de Largo Plazo...")
@@ -73,6 +77,8 @@ func main() {
 	// Iniciar planificadores
 	Logger.Info("Iniciando planificadores")
 	go utils.PlanificadorLargoPlazo()
+	bufio.NewReader(os.Stdin).ReadString('\n') //para probarr
+
 	go utils.PlanificadorCortoPlazo()
 
 	// Crear el proceso inicial

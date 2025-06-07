@@ -60,8 +60,8 @@ type Config struct {
 
 var GlobalConfig Config
 
-func CargarConfig() Config {
-	file, err := os.Open("config.json")
+func CargarConfig(ruta string) Config {
+	file, err := os.Open(ruta)
 	if err != nil {
 		log.Fatalf("No se pudo abrir config.json: %v", err)
 	}

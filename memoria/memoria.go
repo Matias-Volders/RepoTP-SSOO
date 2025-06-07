@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"time"
+
+	//"time"
 
 	"github.com/sisoputnfrba/tp-golang/memoria/logger"
 	"github.com/sisoputnfrba/tp-golang/memoria/utils"
@@ -20,11 +21,13 @@ func main() {
 	// Iniciar logger
 	logger.InitLogger("DEBUG")
 
-	time.Sleep(10 * time.Second) //momentaneo. estoy haciendo pruebas
+	/*
+		time.Sleep(10 * time.Second) //momentaneo. estoy haciendo pruebas
 
-	go func() {
-		utils.HacerHandshakeConKernelBloqueante()
-	}()
+		go func() {
+			utils.HacerHandshakeConKernelBloqueante()
+		}()
+	*/
 	log.Println(" Memoria escuchando en puerto 8002...")
 
 	// Registrar endpoints

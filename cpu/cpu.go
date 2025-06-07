@@ -127,7 +127,7 @@ func main() {
 
 	logger.InitLogger("DEBUG")
 
-	config := utils.CargarConfig()
+	config := utils.CargarConfig("cpu/config.json")
 	utils.InitTLB(config.EntradasTLB)
 	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
 
