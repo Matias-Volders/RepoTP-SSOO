@@ -39,8 +39,8 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 
 	logger.Logger.Info("Recibí proceso para ejecutar", "PID", pcb.PID, "PC", pcb.PC)
 
-	memoriaURL := "http://127.0.0.1:8002" // O usá config si ya lo tenés cargado
-	kernelURL := "http://127.0.0.1:8001"
+	memoriaURL := fmt.Sprintf("http://%s:%d", utils.GlobalConfig.IPMemoria, utils.GlobalConfig.PuertoMemoria)
+	kernelURL := fmt.Sprintf("http://%s:%d", utils.GlobalConfig.IPKernel, utils.GlobalConfig.PuertoKernel)
 	for {
 		// 1. Fetch
 		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
