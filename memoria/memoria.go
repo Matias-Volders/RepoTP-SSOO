@@ -13,7 +13,7 @@ import (
 
 func main() {
 	// Cargar configuración
-	err := utils.CargarConfig("config.json")
+	err := utils.CargarConfig("memoria/config.json")
 	if err != nil {
 		log.Fatalf("Error al cargar configuración: %v", err)
 	}

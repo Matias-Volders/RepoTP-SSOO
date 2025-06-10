@@ -4,9 +4,18 @@ type Config struct {
 	IPMemoria     string `json:"ip_memoria"`
 	PuertoMemoria int    `json:"puerto_memoria"`
 	PuertoCPU     int    `json:"puerto_cpu"`
-	IPCKernel     string `json:"ip_kernel"`
+	IPKernel      string `json:"ip_kernel"`
 	PuertoKernel  int    `json:"puerto_kernel"`
 }
 
+type PCB struct {
+	PID          int    `json:"pid"`
+	PC           int    `json:"pc"`
+	EstadoActual string `json:"estado"`
+	TiempoUsado  string `json:"tiempo_usado"`
+}
+
 // Variable global
-var configcpu *Config
+var ConfigCPU *Config
+
+var PCBCPU *PCB

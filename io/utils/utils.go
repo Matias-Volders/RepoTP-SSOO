@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	//"log"
-	"net/http"
-	//Seria para la funcion cargarConfig y para el innitLogger
-	//"os"
-	"time"
-	"github.com/sisoputnfrba/tp-golang/io/globals"
 
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/sisoputnfrba/tp-golang/io/globals"
 )
 
 // Handler /io
@@ -53,4 +53,41 @@ func NotificarFinIO(pid int) {
 	defer resp.Body.Close()
 
 	//logger.Printf(":white_check_mark: Notificado Kernel: Proceso PID %d finalizó I/O\n", pid)
+}
+
+func HacerHandshakeConKernel(modulo, ip string, puerto int, nombreDispositivo string) error {
+	datos := map[string]interface{}{
+		"modulo":            modulo,
+		"ip":                ip,
+		"puerto":            puerto,
+		"nombreDispositivo": nombreDispositivo,
+	}
+
+	jsonData, _ := json.Marshal(datos)
+	url := "http://127.0.0.1:8001/handshake"
+
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	return nil
+}
+
+func CargarConfig(path string) *globals.Config {
+	file, err := os.Open(path)
+	if err != nil {
+		log.Fatalf("❌ No se pudo abrir el archivo de configuración: %v", err)
+	}
+	defer file.Close()
+
+	var cfg globals.Config
+	decoder := json.NewDecoder(file)
+	if err := decoder.Decode(&cfg); err != nil {
+		log.Fatalf("❌ Error al parsear config.json: %v", err)
+	}
+
+	log.Printf("✅ Config cargada: %+v", cfg)
+	return &cfg
 }

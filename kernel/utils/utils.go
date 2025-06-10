@@ -80,6 +80,7 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 	case "IO":
 		globals.IPIO = datos.IP
 		globals.PuertoIO = datos.Puerto
+
 	}
 
 	fmt.Fprintln(w, "Hola, soy el Kernel")
@@ -227,8 +228,6 @@ func EnviarIO(pid int, tiempo int) {
 
 	jsonData, _ := json.Marshal(pedido)
 
-	//(a borrar)
-	//resp, err := http.Post("http://localhost:8003/io", "application/json", bytes.NewBuffer(jsonData))
 
 	url := fmt.Sprintf("http://%s:%d/io", globals.IPIO, globals.PuertoIO)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
@@ -241,6 +240,20 @@ func EnviarIO(pid int, tiempo int) {
 
 	body, _ := io.ReadAll(resp.Body)
 	log.Printf("Respuesta de IO: %s", string(body))
+}
+*/
+
+func EnviarIO(pcb PCB, nombreIO string, tiempo int) {
+	ioDestino := globals.IOSRegistrados[nombreIO]
+	url := fmt.Sprintf("http://%s:%d/io", ioDestino.IP, ioDestino.Puerto)
+
+	body := map[string]interface{}{
+		"pid":    pcb.PID,
+		"tiempo": tiempo,
+	}
+	jsonData, _ := json.Marshal(body)
+
+	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 }
 
 func BloquearProceso(pcb PCB) {
@@ -270,8 +283,6 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
-
-*/
 
 // -----------------------------------------------------------------------------
 // Estructura y función para leer config.json
@@ -342,8 +353,9 @@ Actualizar colas/estados/logs.
 
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
-		PID    int    `json:"pid"`
-		Motivo string `json:"motivo"` // "EXIT", "IO", "YIELD", etc.
+		PID         int    `json:"pid"`
+		Motivo      string `json:"motivo"` // "EXIT", "IO", "YIELD", etc.
+		Dispositivo string `json:"dispositivo"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&datos)
 
@@ -377,6 +389,8 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	case "IO":
 		proceso.EstadoActual = "BLOCKED"
 		ColaBlocked = append(ColaBlocked, *proceso)
+		go EnviarIO(*proceso, datos.Dispositivo, 2) // simulamos 2 segundos
+		log.Printf("Proceso PID %d bloqueado por IO (%s)", datos.PID, datos.Dispositivo)
 		//EnviarIO(pid, 2500) // Ejemplo: 2500 ms fijo
 		//Logger.Info(fmt.Sprintf("## (%d) - Bloqueado por IO: DISCO", pid))
 		fmt.Printf("## (%d) - Bloqueado por IO: DISCO", pid)

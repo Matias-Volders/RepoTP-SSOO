@@ -14,3 +14,10 @@ var IPCPU string
 var PuertoCPU int
 var IPIO string
 var PuertoIO int
+
+type DispositivoIO struct {
+	IP     string
+	Puerto int
+}
+
+var IOSRegistrados = make(map[string]DispositivoIO)

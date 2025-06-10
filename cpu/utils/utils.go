@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sisoputnfrba/tp-golang/cpu/globals"
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 )
 
@@ -32,14 +33,26 @@ func Decode(linea string) Instruccion {
 	}
 }
 
+//var currentPID = ProcesoActual.PID
+
 func Execute(instr Instruccion) {
 	switch instr.Nombre {
 	case "NO_OP":
 		logger.Debugf("Ejecutando NO_OP")
 		time.Sleep(500 * time.Millisecond) // Simula una operación vacía
 	case "I/O":
-		logger.Debugf("Ejecutando I/O con parámetro: %s", instr.Operandos[0])
-		// Acá simplemente logueamos. En el CP3 deberás hacer la petición real.
+		dispositivo := instr.Operandos[0]
+		logger.Debugf("Ejecutando I/O con dispositivo: %s", dispositivo)
+
+		// Avisarle al Kernel
+		data := map[string]interface{}{
+			"pid":         globals.PCBCPU.PID,
+			"motivo":      "IO",
+			"dispositivo": dispositivo,
+		}
+		jsonData, _ := json.Marshal(data)
+		url := fmt.Sprintf("http://%s:%d/cpu_finalizo", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
+		http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	case "EXIT":
 		logger.Debugf("Ejecutando EXIT")
 		// Acá marcarías la finalización del proceso. Por ahora, solo log.
