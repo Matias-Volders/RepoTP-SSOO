@@ -7,7 +7,6 @@ import (
 
 	//"time"
 
-	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 	"github.com/sisoputnfrba/tp-golang/memoria/utils"
 )
 
@@ -19,7 +18,7 @@ func main() {
 	}
 
 	// Iniciar logger
-	logger.InitLogger("DEBUG")
+	utils.InitLogger("DEBUG")
 
 	/*
 		time.Sleep(10 * time.Second) //momentaneo. estoy haciendo pruebas

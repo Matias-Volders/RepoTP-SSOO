@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"os"
 	"time"
-
-	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 	//"bytes"
 )
 
@@ -119,7 +117,7 @@ func HandlerLectura(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Log obligatorio
-	logger.Logger.Info("Lectura en espacio de usuario",
+	Logger.Info("Lectura en espacio de usuario",
 		slog.Int("PID", pedido.PID),
 		slog.Int("Direccion Fisica", direccionFisica),
 		slog.Int("Tamaño", 1),
@@ -157,7 +155,7 @@ func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
 	copy(EspacioUsuario[direccionFisica:direccionFisica+req.Tamanio], []byte(req.Contenido))
 
 	metricasPorPID[req.PID].Escrituras++
-	logger.Logger.Info("Escritura en espacio de usuario",
+	Logger.Info("Escritura en espacio de usuario",
 		slog.Int("PID", req.PID),
 		slog.Int("Direccion Fisica", direccionFisica),
 		slog.Int("Tamaño", req.Tamanio),
@@ -186,7 +184,7 @@ func ManejarInit(w http.ResponseWriter, r *http.Request) {
 	PageTables[req.PID] = root
 	metricasPorPID[req.PID] = &Metricas{}
 
-	logger.Logger.Info("Proceso creado",
+	Logger.Info("Proceso creado",
 		slog.Int("PID", req.PID),
 		slog.Int("Tamaño", req.Tamano),
 	)
@@ -226,7 +224,7 @@ func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 
 	instruccion := instrucciones[req.PC]
 	// Log obligatorio: Obtener instrucción
-	logger.Logger.Info(
+	Logger.Info(
 		"Obtener instrucción",
 		slog.Int("PID", req.PID),
 		slog.Int("PC", req.PC),
@@ -376,10 +374,10 @@ func HandlerFinalizar(w http.ResponseWriter, r *http.Request) {
 
 	// Log de métricas antes de eliminar
 	if m, ok := metricasPorPID[req.PID]; ok {
-		logger.Logger.Info("Proceso finalizado",
+		Logger.Info("Proceso finalizado",
 			slog.Int("PID", req.PID),
 		)
-		logger.Logger.Info("Métricas del proceso finalizado",
+		Logger.Info("Métricas del proceso finalizado",
 			slog.Int("PID", req.PID),
 			slog.Int("AccesosTP", m.AccesosTP),
 			slog.Int("Instrucciones", m.Instrucciones),
@@ -391,7 +389,7 @@ func HandlerFinalizar(w http.ResponseWriter, r *http.Request) {
 
 		delete(metricasPorPID, req.PID)
 	} else {
-		logger.Logger.Warn("Proceso finalizado sin métricas registradas",
+		Logger.Warn("Proceso finalizado sin métricas registradas",
 			slog.Int("PID", req.PID),
 		)
 	}
@@ -429,7 +427,7 @@ func SuspenderProceso(pid int) error {
 	// Métricas
 	metricasPorPID[pid].SwapOut++
 
-	logger.Logger.Info("Proceso suspendido y enviado a SWAP",
+	Logger.Info("Proceso suspendido y enviado a SWAP",
 		slog.Int("PID", pid),
 	)
 	return nil
@@ -458,9 +456,12 @@ func RestaurarProceso(pid int, cantPaginas int) error {
 		file.Read(buffer)
 		copy(EspacioUsuario[dest:dest+config.PageSize], buffer)
 	}
+	if _, ok := metricasPorPID[pid]; !ok {
+		metricasPorPID[pid] = &Metricas{}
+	}
 
 	metricasPorPID[pid].SwapIn++
-	logger.Logger.Info("Proceso restaurado desde SWAP",
+	Logger.Info("Proceso restaurado desde SWAP",
 		slog.Int("PID", pid),
 	)
 	return nil
@@ -527,7 +528,7 @@ func GenerarMemoryDump() error {
 	}
 
 	writer.Flush()
-	logger.Logger.Info("Memory Dump generado",
+	Logger.Info("Memory Dump generado",
 		slog.String("Archivo", nombreArchivo),
 	)
 	return nil
