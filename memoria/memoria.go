@@ -34,9 +34,9 @@ func main() {
 	log.Println(" Memoria escuchando en puerto 8002...")
 
 	// Registrar endpoints
-	http.HandleFunc("/init", utils.ManejarInit)
+	http.HandleFunc("/init", utils.HandlerInit)
 	http.HandleFunc("/fetch", utils.HandlerFetch)
-	http.HandleFunc("/handshake", utils.ManejarHandshake)
+	http.HandleFunc("/handshake", utils.HandlerHandshake)
 	http.HandleFunc("/lectura", utils.HandlerLectura)
 	http.HandleFunc("/escritura", utils.HandlerEscritura)
 	http.HandleFunc("/finalizar", utils.HandlerFinalizar)
