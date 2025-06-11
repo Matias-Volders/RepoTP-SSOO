@@ -63,6 +63,7 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		Modulo string `json:"modulo"`
 		IP     string `json:"ip"`
 		Puerto int    `json:"puerto"`
+		//NombreDispositivo string `json:"nombre_dispositivo"` // 👈 este es el nombre correcto
 	}
 
 	err := json.NewDecoder(r.Body).Decode(&datos)
@@ -74,12 +75,17 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 	switch datos.Modulo {
 	case "Memoria":
 		globals.MemoriaListo <- struct{}{}
+
 	case "CPU":
 		globals.IPCPU = datos.IP
 		globals.PuertoCPU = datos.Puerto
+
 	case "IO":
+		//globals.IPIO = datos.IP
+		//globals.PuertoIO = datos.Puerto
 		globals.IPIO = datos.IP
 		globals.PuertoIO = datos.Puerto
+		log.Printf("✅ IO registrado: %s:%d", datos.IP, datos.Puerto)
 
 	}
 
@@ -216,7 +222,6 @@ func PlanificadorCortoPlazo() {
 // running-->blocked
 // -----------------------------------------------------------------------------
 
-/*
 func EnviarIO(pid int, tiempo int) {
 	pedido := struct {
 		PID    int `json:"pid"`
@@ -227,7 +232,6 @@ func EnviarIO(pid int, tiempo int) {
 	}
 
 	jsonData, _ := json.Marshal(pedido)
-
 
 	url := fmt.Sprintf("http://%s:%d/io", globals.IPIO, globals.PuertoIO)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
@@ -241,8 +245,8 @@ func EnviarIO(pid int, tiempo int) {
 	body, _ := io.ReadAll(resp.Body)
 	log.Printf("Respuesta de IO: %s", string(body))
 }
-*/
 
+/*
 func EnviarIO(pcb PCB, nombreIO string, tiempo int) {
 	ioDestino := globals.IOSRegistrados[nombreIO]
 	url := fmt.Sprintf("http://%s:%d/io", ioDestino.IP, ioDestino.Puerto)
@@ -261,6 +265,7 @@ func BloquearProceso(pcb PCB) {
 	ColaBlocked = append(ColaBlocked, pcb)
 	log.Printf("Proceso PID %d bloqueado por IO", pcb.PID)
 }
+*/
 
 // Handler para recibir la respuesta de IO cuando termina un proceso bloqueado
 
@@ -279,6 +284,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			CPUsDisponibles <- struct{}{} // liberar la CPU
 			CanalReady <- struct{}{}
 			log.Printf("Proceso PID %d desbloqueado y movido a READY", data.PID)
+			fmt.Printf("234323")
 			break
 		}
 	}
@@ -353,9 +359,9 @@ Actualizar colas/estados/logs.
 
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
-		PID         int    `json:"pid"`
-		Motivo      string `json:"motivo"` // "EXIT", "IO", "YIELD", etc.
-		Dispositivo string `json:"dispositivo"`
+		PID    int    `json:"pid"`
+		Motivo string `json:"motivo"` // "EXIT", "IO", "YIELD", etc.
+
 	}
 	_ = json.NewDecoder(r.Body).Decode(&datos)
 
@@ -387,10 +393,13 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		CPUsDisponibles <- struct{}{} // liberar CPU
 
 	case "IO":
+		fmt.Printf("234323444444444444444444")
 		proceso.EstadoActual = "BLOCKED"
 		ColaBlocked = append(ColaBlocked, *proceso)
-		go EnviarIO(*proceso, datos.Dispositivo, 2) // simulamos 2 segundos
-		log.Printf("Proceso PID %d bloqueado por IO (%s)", datos.PID, datos.Dispositivo)
+
+		go EnviarIO(pid, 2) // simulás 2 segundos
+		log.Printf("🛑 Proceso PID %d bloqueado por IO", pid)
+		//log.Printf("Proceso PID %d bloqueado por IO (%s)", datos.PID, datos.Dispositivo)
 		//EnviarIO(pid, 2500) // Ejemplo: 2500 ms fijo
 		//Logger.Info(fmt.Sprintf("## (%d) - Bloqueado por IO: DISCO", pid))
 		fmt.Printf("## (%d) - Bloqueado por IO: DISCO", pid)

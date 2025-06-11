@@ -20,14 +20,35 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 	fmt.Fprintln(respuesta, "Hola, soy la CPU ")
 }
 
+/*
+	func notificarFinEjecucion(pid int, motivo string) {
+		url := "http://localhost:8001/cpu_finalizo"
+		body := map[string]interface{}{
+			"pid":    pid,
+			"motivo": motivo,
+		}
+		jsonData, _ := json.Marshal(body)
+		http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	}
+*/
 func notificarFinEjecucion(pid int, motivo string) {
-	url := "http://localhost:8001/cpu_finalizo"
 	body := map[string]interface{}{
 		"pid":    pid,
 		"motivo": motivo,
 	}
+
 	jsonData, _ := json.Marshal(body)
-	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+
+	url := fmt.Sprintf("http://%s:%d/cpu_finalizo", utils.GlobalConfig.IPKernel, utils.GlobalConfig.PuertoKernel)
+
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		log.Printf("❌ Error al notificar al Kernel: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	log.Printf("✅ Proceso PID %d notificado al Kernel con motivo: %s", pid, motivo)
 }
 
 func manejarExec(w http.ResponseWriter, r *http.Request) {

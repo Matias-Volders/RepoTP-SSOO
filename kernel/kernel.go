@@ -51,7 +51,7 @@ func main() {
 	// Registrar rutas (endpoints)
 	http.HandleFunc("/handshake", utils.ManejarHandshake)
 	http.HandleFunc("/iniciar_proceso", iniciarProcesoHandler)
-	//http.HandleFunc("/io_finalizado", utils.IoFinalizadoHandler)
+	http.HandleFunc("/io_finalizado", utils.IoFinalizadoHandler)
 	http.HandleFunc("/cpu_finalizo", utils.ProcesoDesdeCPUHandler)
 
 	// Levantar servidor HTTP en una goroutine
