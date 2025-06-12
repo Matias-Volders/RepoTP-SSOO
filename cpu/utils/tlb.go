@@ -6,9 +6,10 @@ import (
 )
 
 type EntradaTLB struct {
-	PID    int
-	Pagina int
-	Marco  int
+	PID             int
+	Pagina          int
+	Marco           int
+	DireccionLogica int
 }
 
 type TLB struct {
@@ -19,8 +20,8 @@ type TLB struct {
 
 var TLBGlobal *TLB
 
-// Inicializa la TLB con una capacidad máxima
-func InitTLB(capacidad int) {
+// Inicializa la TLB con una capacidad máxima y con una cantidad fija de entradas
+func InitTLB(capacidad int, cantidad int) {
 	TLBGlobal = &TLB{
 		entradas:  list.New(),
 		capacidad: capacidad,
