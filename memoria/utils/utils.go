@@ -587,6 +587,69 @@ func GetConfig() Config {
 	return config
 }
 
+// HandlerTraducir recibe un pid y número de página, y devuelve el marco correspondiente
+func HandlerTraducir(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		PID    int `json:"pid"`
+		Pagina int `json:"pagina"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+
+	// Simulamos que el número de marco es igual al número de página por ahora
+	// En tu implementación real, esto debería hacer lookup en la tabla de páginas
+	tabla := PageTables[req.PID]
+	if tabla == nil {
+		http.Error(w, fmt.Sprintf("No existe tabla de páginas para el PID %d", req.PID), http.StatusNotFound)
+		return
+	}
+
+	marco, err := obtenerMarcoDePagina(tabla, req.Pagina)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Error al traducir página: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	resp := map[string]int{"marco": marco}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
+
+func obtenerMarcoDePagina(tabla *TablaDePaginas, numPagina int) (int, error) {
+	niveles := config.NumberOfLevels
+	entriesPerPage := config.EntriesPerPage
+
+	// Calcular índices por nivel
+	indices := make([]int, niveles)
+	for i := 0; i < niveles; i++ {
+		potencia := int(math.Pow(float64(entriesPerPage), float64(niveles-i-1)))
+		indices[i] = (numPagina / potencia) % entriesPerPage
+	}
+
+	for i := 0; i < niveles-1; i++ {
+		sub := tabla.SubTablas[indices[i]]
+		if sub == nil {
+			return -1, fmt.Errorf("subtabla faltante en nivel %d para índice %d", i, indices[i])
+		}
+		tabla = sub
+	}
+
+	entradaFinal := tabla.Entradas[indices[niveles-1]]
+	if entradaFinal == nil || !entradaFinal.Presente {
+		return -1, fmt.Errorf("entrada de página no presente")
+	}
+
+	return entradaFinal.Frame, nil
+}
+
 /*
 	func HacerHandshakeConKernelBloqueante() {
 		type intento struct{}

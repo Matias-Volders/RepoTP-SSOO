@@ -43,6 +43,8 @@ func main() {
 	http.HandleFunc("/suspender", utils.HandlerSuspender)
 	http.HandleFunc("/restaurar", utils.HandlerRestaurar)
 	http.HandleFunc("/dump", utils.HandlerDump)
+	http.HandleFunc("/traducir", utils.HandlerTraducir)
+
 	// Iniciar servidor HTTP
 	fmt.Println("Memoria escuchando en puerto 8002...")
 	err = http.ListenAndServe(":8002", nil)
