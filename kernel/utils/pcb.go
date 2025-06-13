@@ -18,6 +18,7 @@ func CrearPCB(pid int, estado string) PCB {
 
 // Proceso que se le va a enviar a memoria para que nos responda si puede iniciarlo o lo pone en la cola
 type ProcesoParaMemoria struct {
-	PID     int `json:"pid"`
-	Tamanio int `json:"tamanio"`
+	PID     int    `json:"pid"`
+	Tamanio int    `json:"tamanio"`
+	Archivo string `json:"archivo"`
 }
