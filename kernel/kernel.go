@@ -43,6 +43,9 @@ func main() {
 	InitLogger(config.LogLevel)
 	Logger.Info("Kernel iniciado correctamente")
 
+	///////// SOLO PRUEBA
+
+	////////////////
 	utils.HacerHandshake("Memoria", config.IPMemoria, config.PuertoMemoria) //Es obligatorio
 
 	// Inicializar canales
