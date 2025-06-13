@@ -2,15 +2,17 @@ package utils
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"math"
 	"net/http"
 	"os"
+	"strings"
 	"time"
-	//"bytes"
 )
 
 // =============================
@@ -92,6 +94,7 @@ type FetchRequest struct {
 // =============================
 
 // Handler para /init
+/*
 func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	type Request struct {
 		PID    int `json:"pid"`
@@ -118,7 +121,89 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 
 	w.Write([]byte("OK"))
 }
+*/
 
+func HandlerInit(w http.ResponseWriter, r *http.Request) {
+	type Request struct {
+		PID     int    `json:"pid"`
+		Tamano  int    `json:"tamanio"` // campo que el Kernel debe enviar
+		Archivo string `json:"archivo"` // ruta al archivo que Memoria debe leer
+	}
+
+	// Leer el body para debug (opcional)
+	body, _ := io.ReadAll(r.Body)
+	log.Println("Body recibido en /init:", string(body))
+	r.Body = io.NopCloser(bytes.NewBuffer(body)) // para poder volver a leerlo
+
+	var req Request
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		log.Printf("Error al parsear JSON: %v", err)
+		return
+	}
+
+	log.Printf("🔧 Proceso recibido - PID: %d, Tamaño: %d, Archivo: %s", req.PID, req.Tamano, req.Archivo)
+
+	// Leer el archivo de instrucciones
+	datos, err := os.ReadFile(req.Archivo)
+	if err != nil {
+		http.Error(w, "Error al leer el archivo", http.StatusInternalServerError)
+		log.Printf("No se pudo leer el archivo: %v", err)
+		return
+	}
+
+	instrucciones := strings.Split(string(datos), "\n")
+	InstruccionesPorProceso[req.PID] = instrucciones
+
+	log.Printf("Instrucciones cargadas para PID %d: %v", req.PID, instrucciones)
+
+	// (Opcional) Verificación de espacio
+	// cantPaginas := (req.Tamano + config.PageSize - 1) / config.PageSize
+	// ... (acá iría lo tuyo de crear estructuras de memoria, si aplica)
+
+	// Confirmación al Kernel
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{
+		"mensaje": fmt.Sprintf("Proceso PID %d aceptado", req.PID),
+	})
+}
+
+/*
+func HandlerInit(w http.ResponseWriter, r *http.Request) {
+	type Request struct {
+		PID     int    `json:"pid"`
+		Tamano  int    `json:"tamanio"`
+		Archivo string `json:"archivo"` // 👈 asegurate de mandarlo desde el Kernel
+	}
+	var req Request
+
+	body, _ := io.ReadAll(r.Body)
+	log.Println("📨 Body recibido en /init:", string(body))
+	r.Body = io.NopCloser(bytes.NewBuffer(body))
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		log.Printf("❌ Error al parsear JSON: %v", err)
+		return
+	}
+
+	log.Printf("🔧 Proceso recibido - PID: %d, Tamaño: %d", req.PID, req.Tamano)
+
+	// ⬇️ LEER INSTRUCCIONES DEL ARCHIVO
+	datos, err := os.ReadFile(req.Archivo)
+	if err != nil {
+		http.Error(w, "Error leyendo pseudocódigo", http.StatusInternalServerError)
+		log.Printf("❌ No se pudo leer %s: %v", req.Archivo, err)
+		return
+	}
+
+	instrucciones := strings.Split(string(datos), "\n")
+	InstruccionesPorProceso[req.PID] = instrucciones
+	log.Printf("📄 Instrucciones cargadas para PID %d: %v", req.PID, instrucciones)
+
+	// ... seguí con la creación de tablas y demás
+}
+*/
 // Handler para /handshake
 func HandlerHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 	fmt.Fprintln(respuesta, "Hola, soy la Memoria")
@@ -196,8 +281,12 @@ func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
 }
 
 // Handler para /fetch
+// HandlerFetch devuelve una instrucción según PID y PC
 func HandlerFetch(w http.ResponseWriter, r *http.Request) {
-	var req FetchRequest
+	var req struct {
+		PID int `json:"pid"`
+		PC  int `json:"pc"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "JSON inválido", http.StatusBadRequest)
 		return
@@ -206,22 +295,15 @@ func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 	instrucciones, existe := InstruccionesPorProceso[req.PID]
 	if !existe || req.PC < 0 || req.PC >= len(instrucciones) {
 		http.Error(w, "Instrucción no encontrada", http.StatusNotFound)
-		log.Printf("Instrucción no encontrada PID: %d PC: %d", req.PID, req.PC)
 		return
 	}
 
 	instruccion := instrucciones[req.PC]
-	// Log obligatorio: Obtener instrucción
-	Logger.Info(
-		"Obtener instrucción",
-		slog.Int("PID", req.PID),
-		slog.Int("PC", req.PC),
-		slog.String("Instrucción", instruccion),
-	)
 
+	// Respuesta clara y estándar
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
-		"instruccion": instruccion,
+		"instruccion": instruccion, // ⚠️ este campo debe coincidir con el struct del CPU
 	})
 }
 

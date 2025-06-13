@@ -15,10 +15,9 @@ type FetchRequest struct {
 }
 
 type FetchResponse struct {
-	Instruction string `json:"instruction"`
+	Instruccion string `json:"instruccion"` // ⚠️ coincide con lo que manda Memoria
 }
 
-// FetchInstruction se encarga de obtener la próxima instrucción del módulo Memoria
 func FetchInstruction(pid int, pc int, memoriaURL string) (string, error) {
 	reqBody := FetchRequest{PID: pid, PC: pc}
 	bodyJson, err := json.Marshal(reqBody)
@@ -26,7 +25,7 @@ func FetchInstruction(pid int, pc int, memoriaURL string) (string, error) {
 		return "", fmt.Errorf("error al serializar FetchRequest: %w", err)
 	}
 
-	resp, err := http.Post(memoriaURL+"/instruccion", "application/json", bytes.NewBuffer(bodyJson))
+	resp, err := http.Post(memoriaURL+"/fetch", "application/json", bytes.NewBuffer(bodyJson))
 	if err != nil {
 		return "", fmt.Errorf("error al hacer POST a memoria: %w", err)
 	}
@@ -37,11 +36,15 @@ func FetchInstruction(pid int, pc int, memoriaURL string) (string, error) {
 		return "", fmt.Errorf("error al leer respuesta de memoria: %w", err)
 	}
 
+	fmt.Println("Respuesta cruda de Memoria:", string(respBody)) // para debug
+
 	var fetchResp FetchResponse
+
+	fmt.Println("DEBUG - Respuesta cruda de memoria:", string(respBody))
 	if err := json.Unmarshal(respBody, &fetchResp); err != nil {
+		fmt.Printf("CHAU")
 		return "", fmt.Errorf("error al parsear respuesta JSON: %w", err)
 	}
 
-	//logger.Info(fmt.Sprintf("## PID: %d - FETCH - Program Counter: %d", pid, pc))
-	return fetchResp.Instruction, nil
+	return fetchResp.Instruccion, nil
 }

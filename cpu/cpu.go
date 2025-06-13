@@ -20,37 +20,38 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 	fmt.Fprintln(respuesta, "Hola, soy la CPU ")
 }
 
-/*
-	func notificarFinEjecucion(pid int, motivo string) {
-		url := "http://localhost:8001/cpu_finalizo"
-		body := map[string]interface{}{
-			"pid":    pid,
-			"motivo": motivo,
-		}
-		jsonData, _ := json.Marshal(body)
-		http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	}
-*/
 func notificarFinEjecucion(pid int, motivo string) {
+	url := "http://localhost:8001/cpu_finalizo"
 	body := map[string]interface{}{
 		"pid":    pid,
 		"motivo": motivo,
 	}
-
 	jsonData, _ := json.Marshal(body)
-
-	url := fmt.Sprintf("http://%s:%d/cpu_finalizo", utils.GlobalConfig.IPKernel, utils.GlobalConfig.PuertoKernel)
-
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	if err != nil {
-		log.Printf("❌ Error al notificar al Kernel: %v", err)
-		return
-	}
-	defer resp.Body.Close()
-
-	log.Printf("✅ Proceso PID %d notificado al Kernel con motivo: %s", pid, motivo)
+	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 }
 
+/*
+	func notificarFinEjecucion(pid int, motivo string) {
+		body := map[string]interface{}{
+			"pid":    pid,
+			"motivo": motivo,
+		}
+
+		jsonData, _ := json.Marshal(body)
+
+		url := "http://localhost:8001/cpu_finalizo"
+		//url := fmt.Sprintf("http://%s:%d/cpu_finalizo", utils.GlobalConfig.IPKernel, utils.GlobalConfig.PuertoKernel)
+
+		resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+		if err != nil {
+			log.Printf("❌ Error al notificar al Kernel: %v", err)
+			return
+		}
+		defer resp.Body.Close()
+
+		log.Printf("✅ Proceso PID %d notificado al Kernel con motivo: %s", pid, motivo)
+	}
+*/
 func manejarExec(w http.ResponseWriter, r *http.Request) {
 	var pcb utils.PCB
 	if err := json.NewDecoder(r.Body).Decode(&pcb); err != nil {
@@ -60,14 +61,19 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 
 	logger.Logger.Info("Recibí proceso para ejecutar", "PID", pcb.PID, "PC", pcb.PC)
 
-	memoriaURL := fmt.Sprintf("http://%s:%d", utils.GlobalConfig.IPMemoria, utils.GlobalConfig.PuertoMemoria)
-	kernelURL := fmt.Sprintf("http://%s:%d", utils.GlobalConfig.IPKernel, utils.GlobalConfig.PuertoKernel)
+	//memoriaURL := fmt.Sprintf("http://%s:%d", utils.GlobalConfig.IPMemoria, utils.GlobalConfig.PuertoMemoria)
+	//kernelURL := fmt.Sprintf("http://%s:%d", utils.GlobalConfig.IPKernel, utils.GlobalConfig.PuertoKernel)
+	memoriaURL := "http://127.0.0.1:8002"
+	kernelURL := "http://127.0.0.1:8001"
 	for {
+
 		// 1. Fetch
 		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
+
 		if err != nil {
 			logger.Logger.Error("Error al hacer fetch a Memoria", "error", err)
 			http.Error(w, "Error en fetch", http.StatusInternalServerError)
+			fmt.Printf("holaaa")
 			return
 		}
 
@@ -85,10 +91,12 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		case "EXIT":
 			notificarFinEjecucion(pcb.PID, "EXIT")
 			return
-		case "I/O":
+		case "IO":
+			fmt.Printf("entreee io pa")
 			notificarFinEjecucion(pcb.PID, "IO")
 			return
 		default:
+			fmt.Printf("entreee cpu noop pa")
 			notificarFinEjecucion(pcb.PID, "NOOP")
 			pcb.PC++
 		}
@@ -149,7 +157,7 @@ func main() {
 	logger.InitLogger("DEBUG")
 
 	config := utils.CargarConfig("cpu/config.json")
-	utils.InitTLB(config.EntradasTLB)
+	//utils.InitTLB(config.EntradasTLB)
 	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
 
 	// Realizar handshake con el Kernel

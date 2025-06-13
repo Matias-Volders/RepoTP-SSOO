@@ -12,6 +12,7 @@ import (
 )
 
 // Handler para la creación de procesos cuando CPU o algún otro módulo lo solicite
+/*
 func iniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 	// Crear un nuevo PCB
 	nuevoProceso := utils.CrearPCB(len(utils.ColaNew)+1, "NEW")
@@ -21,13 +22,13 @@ func iniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 	log.Printf("Proceso agregado a Cola NEW: %+v\n", nuevoProceso)
 
 	// Pedir a Memoria que lo inicialice (por ahora enviamos un tamaño fijo de 64)
-	utils.EnviarProcesoAMemoria(nuevoProceso.PID, 64)
+	utils.EnviarProcesoAMemoria(nuevoProceso.PID, 64, "scripts/proceso1.txt")
 
 	// Responder al módulo que hizo la solicitud
 	w.WriteHeader(http.StatusCreated)
 	fmt.Fprintln(w, "Proceso creado y listo en READY")
 }
-
+*/
 func main() {
 	// Leer archivo de configuración
 	config := utils.LeerConfig("kernel/config.json")
@@ -50,9 +51,10 @@ func main() {
 
 	// Registrar rutas (endpoints)
 	http.HandleFunc("/handshake", utils.ManejarHandshake)
-	http.HandleFunc("/iniciar_proceso", iniciarProcesoHandler)
+	http.HandleFunc("/iniciar_proceso", utils.IniciarProcesoHandler)
 	http.HandleFunc("/io_finalizado", utils.IoFinalizadoHandler)
 	http.HandleFunc("/cpu_finalizo", utils.ProcesoDesdeCPUHandler)
+	http.HandleFunc("/interrumpir", utils.ManejarInterrupcion)
 
 	// Levantar servidor HTTP en una goroutine
 	go func() {
@@ -70,19 +72,19 @@ func main() {
 		<-globals.MemoriaListo
 	*/
 	Logger.Info("Memoria conectada. Creando proceso inicial...")
+	utils.CrearProcesoInicial(os.Args)
 
 	fmt.Println("Presioná ENTER para iniciar el Planificador de Largo Plazo...")
 	bufio.NewReader(os.Stdin).ReadString('\n')
 
 	// Iniciar planificadores
 	Logger.Info("Iniciando planificadores")
+	// Crear el proceso inicial
+
 	go utils.PlanificadorLargoPlazo()
-	bufio.NewReader(os.Stdin).ReadString('\n') //para probarr
+	//bufio.NewReader(os.Stdin).ReadString('\n') //para probarr
 
 	go utils.PlanificadorCortoPlazo()
-
-	// Crear el proceso inicial
-	utils.CrearProcesoInicial(os.Args)
 
 	// Evitar que el main termine
 	select {}

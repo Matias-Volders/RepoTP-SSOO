@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/sisoputnfrba/tp-golang/kernel/globals"
@@ -18,6 +19,60 @@ import (
 // Crear proceso inicial cuando arranca el Kernel
 // -----------------------------------------------------------------------------
 
+/*
+	func CrearProcesoInicial(args []string) {
+		if len(args) < 3 {
+			log.Fatal("Se requieren al menos 2 argumentos: [archivo_pseudocodigo] [tamanio_proceso]")
+		}
+
+		archivo := args[1]
+		tamanio, err := strconv.Atoi(args[2])
+		if err != nil {
+			log.Fatalf("El tamaño del proceso debe ser un número entero. Recibido: %s", args[2])
+		}
+
+		proceso := CrearPCB(1, "NEW")
+		ColaNew = append(ColaNew, proceso)
+		CanalNew <- struct{}{}
+		log.Printf("🆕 Proceso inicial agregado a Cola NEW: %+v (Archivo: %s, Tamaño: %d)\n", proceso, archivo, tamanio)
+
+		archivoAbs, err := filepath.Abs(args[1])
+		if err != nil {
+			log.Fatalf("No se pudo obtener la ruta absoluta del archivo: %v", err)
+		}
+		// ⬇️ Enviarlo a Memoria con archivo
+		EnviarProcesoAMemoria(proceso.PID, tamanio, archivo)
+	}
+*/
+func CrearProcesoInicial(args []string) {
+	if len(args) < 3 {
+		log.Fatal("⚠️ Se requieren 2 argumentos: [archivo_pseudocodigo] [tamanio_proceso]")
+	}
+
+	archivoRelativo := args[1]
+	tamanio, err := strconv.Atoi(args[2])
+	if err != nil {
+		log.Fatalf("❌ El tamaño del proceso debe ser un número entero. Recibido: %s", args[2])
+	}
+
+	// Obtener la ruta absoluta del archivo
+	archivoAbs, err := filepath.Abs(archivoRelativo)
+	if err != nil {
+		log.Fatalf("❌ No se pudo obtener la ruta absoluta del archivo: %v", err)
+	}
+
+	// Crear PCB y agregarlo a la cola NEW
+	proceso := CrearPCB(1, "NEW")
+	ColaNew = append(ColaNew, proceso)
+	CanalNew <- struct{}{}
+
+	log.Printf("🆕 Proceso inicial agregado a NEW: %+v (Archivo: %s, Tamaño: %d)", proceso, archivoAbs, tamanio)
+
+	// Enviarlo a Memoria
+	EnviarProcesoAMemoria(proceso.PID, tamanio, archivoAbs)
+}
+
+/*
 func CrearProcesoInicial(args []string) {
 	if len(args) < 3 {
 		log.Fatal("Se requieren al menos 2 argumentos: [archivo_pseudocodigo] [tamanio_proceso]")
@@ -38,6 +93,7 @@ func CrearProcesoInicial(args []string) {
 	// Enviarlo a Memoria
 	EnviarProcesoAMemoria(proceso.PID, tamanio)
 }
+*/
 
 // -----------------------------------------------------------------------------
 // Funciónes para los handshakes
@@ -95,12 +151,70 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 // -----------------------------------------------------------------------------
 // Función que manda un proceso a Memoria para que lo cree si se puede
 // -----------------------------------------------------------------------------
+func IniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
+	var datos struct {
+		Archivo string `json:"archivo"`
+		Tamanio int    `json:"tamanio"`
+	}
 
+	if err := json.NewDecoder(r.Body).Decode(&datos); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+
+	nuevoProceso := CrearPCB(len(ColaNew)+1, "NEW")
+	ColaNew = append(ColaNew, nuevoProceso)
+	CanalNew <- struct{}{}
+
+	log.Printf("Proceso agregado a Cola NEW: %+v\n", nuevoProceso)
+
+	EnviarProcesoAMemoria(nuevoProceso.PID, datos.Tamanio, datos.Archivo)
+
+	w.WriteHeader(http.StatusCreated)
+	fmt.Fprintln(w, "Proceso creado y listo en READY")
+}
+func EnviarProcesoAMemoria(pid int, tamanio int, archivo string) {
+	// Crear la estructura esperada por Memoria
+	proceso := struct {
+		PID     int    `json:"pid"`
+		Tamano  int    `json:"tamanio"` // clave que Memoria espera
+		Archivo string `json:"archivo"` // ruta al archivo .txt
+	}{
+		PID:     pid,
+		Tamano:  tamanio,
+		Archivo: archivo,
+	}
+
+	// Serializar a JSON
+	jsonData, err := json.Marshal(proceso)
+	if err != nil {
+		log.Println(" Error al convertir el proceso a JSON:", err)
+		return
+	}
+
+	// Construir URL a Memoria
+	url := "http://localhost:8002/init" // a borrar. queremos que no esten hardcodeadas
+	//url := fmt.Sprintf("http://%s:%d/init", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
+
+	// Hacer POST
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		log.Println(" Error al enviar el proceso a Memoria:", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	// Mostrar respuesta
+	body, _ := io.ReadAll(resp.Body)
+	log.Printf("✅ Proceso PID %d enviado a Memoria. Respuesta: %s", pid, string(body))
+}
+
+/*
 func EnviarProcesoAMemoria(pid int, tamanio int) {
 	// Creamos una estructura con los datos que espera Memoria (pid y tamaño)
 	proceso := ProcesoParaMemoria{
 		PID:     pid,
-		Tamanio: tamanio,
+		Tamanio: tamanio
 	}
 
 	// Convertimos esa estructura a JSON para poder enviarla por HTTP
@@ -112,8 +226,8 @@ func EnviarProcesoAMemoria(pid int, tamanio int) {
 
 	// URL del endpoint /init de Memoria
 
-	//url := "http://localhost:8002/init"  (a borrar)
-	url := fmt.Sprintf("http://%s:%d/init", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
+	url := "http://localhost:8002/init" // a borrar. queremos que no esten hardcodeadas
+	//url := fmt.Sprintf("http://%s:%d/init", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
 	// Creamos el POST con el JSON en el cuerpo, especificando tipo "application/json"
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
@@ -126,7 +240,7 @@ func EnviarProcesoAMemoria(pid int, tamanio int) {
 	// Si todo salió bien, mostramos el código de respuesta
 	log.Println("Proceso enviado a Memoria. Código HTTP:", resp.StatusCode)
 }
-
+*/
 // -----------------------------------------------------------------------------
 // Funciones de la cola de procesos
 // -----------------------------------------------------------------------------
@@ -284,7 +398,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			CPUsDisponibles <- struct{}{} // liberar la CPU
 			CanalReady <- struct{}{}
 			log.Printf("Proceso PID %d desbloqueado y movido a READY", data.PID)
-			fmt.Printf("234323")
+			fmt.Printf("ENTRE AL IoFinalizadoHandler")
 			break
 		}
 	}
@@ -384,7 +498,8 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		fmt.Printf("No se encontró el proceso que devolvió la CPU (%d)", pid)
 		return
 	}
-
+	fmt.Printf("[KERNEL] Recibido de CPU: PID=%d motivo=%s\n", pid, motivo)
+	fmt.Printf("----------------------------------------------------------")
 	switch motivo {
 	case "EXIT":
 		proceso.EstadoActual = "EXIT"
@@ -393,10 +508,9 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		CPUsDisponibles <- struct{}{} // liberar CPU
 
 	case "IO":
-		fmt.Printf("234323444444444444444444")
+		fmt.Printf("ENTRE AL IO PERRITOOO, POR FIN")
 		proceso.EstadoActual = "BLOCKED"
 		ColaBlocked = append(ColaBlocked, *proceso)
-
 		go EnviarIO(pid, 2) // simulás 2 segundos
 		log.Printf("🛑 Proceso PID %d bloqueado por IO", pid)
 		//log.Printf("Proceso PID %d bloqueado por IO (%s)", datos.PID, datos.Dispositivo)
@@ -417,4 +531,21 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// MANEJO DE INTERRUPCIONES
+func ManejarInterrupcion(w http.ResponseWriter, r *http.Request) {
+	pidStr := r.URL.Query().Get("pid")
+	if pidStr == "" {
+		http.Error(w, "Falta el parámetro 'pid'", http.StatusBadRequest)
+		return
+	}
+
+	// Por ahora, nunca interrumpimos nada. Siempre devolvemos false.
+	respuesta := map[string]bool{
+		"interrumpir": false,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(respuesta)
 }
