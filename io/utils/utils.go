@@ -42,14 +42,11 @@ func HacerHandshakeConKernel(modulo, ip string, puerto int) error {
 	}
 	url := "http://127.0.0.1:8001/handshake"
 
-	fmt.Println("Antes de post de handshake con kernel") //Prueba
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return err
 	}
-	fmt.Println("Entes defer handshake") //Prueba
 	defer resp.Body.Close()
-	fmt.Println("Despues defer handshake") //Prueba
 	return nil
 }
 
@@ -60,28 +57,18 @@ type IORequest struct {
 
 func HandleIORequest(w http.ResponseWriter, r *http.Request) {
 	var req IORequest
-	fmt.Println("Entro a handle io request")                               //Prueba
-	fmt.Println("El tiempo que llego a handle io request es:", req.Tiempo) //Prueba
-	fmt.Println("El pid que llego a handle io request es:", req.PID)       //Prueba
 	err := json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
 		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
 		return
 	}
-	fmt.Println("Paso decoder io request")                                               //Prueba
-	fmt.Println("El tiempo que llego a handle io request luego decoder es:", req.Tiempo) //Prueba
-	fmt.Println("La pid que llego a handle io request es:", req.PID)                     //Prueba
 	go simularOperacionIO(req.PID, req.Tiempo)
-	fmt.Println("Paso simular operacion io request") //Prueba
 	w.WriteHeader(http.StatusAccepted)
-	fmt.Println("Paso write header io request") //Prueba
 }
 
 func simularOperacionIO(pid, tiempo int) {
-	fmt.Println("Entro simular operacion io ") //Prueba
 	log.Printf("Iniciando operación de IO para PID %d durante %d segundos\n", pid, tiempo)
 	time.Sleep(time.Duration(tiempo) * time.Second)
-	fmt.Println("Desperto") //Prueba
 	// Cuando termina, notificamos al Kernel
 	err := NotifyKernelFinIO(pid)
 	if err != nil {

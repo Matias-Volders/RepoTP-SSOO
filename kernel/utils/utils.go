@@ -142,8 +142,6 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		globals.IPIO = datos.IP
 		globals.PuertoIO = datos.Puerto
 		log.Printf("✅ IO registrado: %s:%d", datos.IP, datos.Puerto)
-		EnviarIO(6, 10) ///// PRUEBA
-		EnviarIO(8, 4)  ///// PRUEBA (para prueba de si puede dos seguidos)
 	}
 
 	fmt.Fprintln(w, "Hola, soy el Kernel")
@@ -338,7 +336,6 @@ func PlanificadorCortoPlazo() {
 // -----------------------------------------------------------------------------
 
 func EnviarIO(pid int, tiempo int) {
-	fmt.Println("Entro a enviar io") // Prueba
 	pedido := struct {
 		PID    int `json:"pid"`
 		Tiempo int `json:"tiempo"`
@@ -348,21 +345,13 @@ func EnviarIO(pid int, tiempo int) {
 	}
 
 	jsonData, _ := json.Marshal(pedido)
-	fmt.Println("El jsonData es:", jsonData)                                // Prueba
-	url := fmt.Sprintf("http://127.0.0.1:%d/io", 8003)                      // La corro solo para prueba // url := fmt.Sprintf("http://%s:%d/io", globals.IPIO, globals.PuertoIO)
-	fmt.Println("Antes del Post el tiempo es:", tiempo)                     // Prueba
-	fmt.Println("Antes del Post el tiempo segun pedido es:", pedido.Tiempo) // Prueba
+	url := fmt.Sprintf("http://%s:%d/io", globals.IPIO, globals.PuertoIO)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	fmt.Println("El resp es:", resp)                                       // Prueba
-	fmt.Println("Antes del enviar error io")                               // Prueba
-	fmt.Println("Antes del enviar error io, el tiempo es:", pedido.Tiempo) // Prueba
 	if err != nil {
 		log.Println("Error al enviar IO:", err)
 		return
 	}
 	defer resp.Body.Close()
-	fmt.Println("Despues del defer")                    // Prueba
-	fmt.Println("Despues del defer tiempo es:", tiempo) // Prueba
 	body, _ := io.ReadAll(resp.Body)
 	log.Printf("Respuesta de IO: %s", string(body))
 }

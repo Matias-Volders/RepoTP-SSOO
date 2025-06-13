@@ -27,16 +27,12 @@ func main() {
 	http.HandleFunc("/handshake", manejarHandshake)
 	http.HandleFunc("/io", utils.HandleIORequest)
 
-	fmt.Println("Entro a main") //Prueba
 	go func() {
-		fmt.Println("Entro a func") // Prueba
 		err := utils.HacerHandshakeConKernel("IO", "127.0.0.1", 8003)
 		if err != nil {
 			log.Println("❌ Error al hacer handshake con el Kernel:", err)
 		}
-		fmt.Println("Paso hacer handshake con kernel") //Prueba
 	}()
-	fmt.Println("Salgo func") //Prueba
 	log.Printf("IO escuchando en %s...\n", "8003")
 	log.Fatal(http.ListenAndServe(":8003", nil))
 }
