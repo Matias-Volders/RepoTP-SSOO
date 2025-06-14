@@ -5,6 +5,7 @@ type PCB struct {
 	PC           int    // Program Counter
 	EstadoActual string // Estado actual del proceso
 	TiempoUsado  string // Tiempo acumulado o usado (para el ck2 no sirve pero para el 3 puede ser util)
+	// Tengo la duda de si TiempoUsado no debería ser un int o un float
 }
 
 // Crea un proceso con los datos necesarios

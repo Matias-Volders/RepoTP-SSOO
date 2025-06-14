@@ -282,6 +282,8 @@ func PlanificadorLargoPlazo() {
 // Planificador de corto  Plazo: kernel le pasa un proceso a CPU para que empiece a ejecutarlo.
 // -----------------------------------------------------------------------------
 
+var ProcesoEnCPU *PCB
+
 func DespacharProcesoACPU(pcb PCB) bool {
 	jsonData, err := json.Marshal(pcb)
 	if err != nil {
@@ -316,10 +318,16 @@ func PlanificadorCortoPlazo() {
 		// Tomamos el primer proceso READY
 		proceso := ColaReady[0]
 		ColaReady = ColaReady[1:]
-
-		// Intentamos despacharlo a la CPU
+		/*
+			// Intentamos despacharlo a la CPU
+			if DespacharProcesoACPU(proceso) {
+				proceso.EstadoActual = "RUNNING"
+				fmt.Printf("Planificador: Proceso PID %d está ahora en RUNNING\n", proceso.PID)
+			}
+		*/
 		if DespacharProcesoACPU(proceso) {
 			proceso.EstadoActual = "RUNNING"
+			ProcesoEnCPU = &proceso
 			fmt.Printf("Planificador: Proceso PID %d está ahora en RUNNING\n", proceso.PID)
 		} else {
 			// Falló el despacho, volvemos a ponerlo en READY
@@ -475,11 +483,13 @@ Actualizar colas/estados/logs.
 */
 
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
+
 	var datos struct {
 		PID    int    `json:"pid"`
 		Motivo string `json:"motivo"` // "EXIT", "IO", "YIELD", etc.
 
 	}
+
 	_ = json.NewDecoder(r.Body).Decode(&datos)
 
 	pid := datos.PID
@@ -488,19 +498,28 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	// Buscar el proceso por PID en alguna de las colas (READY, RUNNING, etc.)
 	// Idealmente, deberías tener una lista de RUNNING para más precisión.
 
-	var proceso *PCB
-	for i := range ColaReady {
-		if ColaReady[i].PID == pid {
-			proceso = &ColaReady[i]
-			break
+	//var proceso *PCB
+	/*
+		for i := range ColaReady {
+			if ColaReady[i].PID == pid {
+				proceso = &ColaReady[i]
+				break
+			}
 		}
-	}
-
-	if proceso == nil {
-		//Logger.Error("No se encontró el proceso que devolvió la CPU", "pid", pid)
+	*/
+	proceso := ProcesoEnCPU
+	if proceso == nil || proceso.PID != pid {
 		fmt.Printf("No se encontró el proceso que devolvió la CPU (%d)", pid)
 		return
 	}
+
+	/*
+		if proceso == nil {
+			//Logger.Error("No se encontró el proceso que devolvió la CPU", "pid", pid)
+			fmt.Printf("No se encontró el proceso que devolvió la CPU (%d)", pid)
+			return
+		}
+	*/
 	fmt.Printf("[KERNEL] Recibido de CPU: PID=%d motivo=%s\n", pid, motivo)
 	fmt.Printf("----------------------------------------------------------")
 	switch motivo {
@@ -510,7 +529,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		fmt.Printf("## (%d) - Finaliza el proceso", pid)
 		CPUsDisponibles <- struct{}{} // liberar CPU
 
-	case "IO":
+	case "IO", "I/O":
 		fmt.Printf("ENTRE AL IO PERRITOOO, POR FIN")
 		proceso.EstadoActual = "BLOCKED"
 		ColaBlocked = append(ColaBlocked, *proceso)
@@ -532,7 +551,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		//Logger.Warn("Motivo desconocido recibido desde CPU", "motivo", motivo)
 		fmt.Printf("Motivo desconocido recibido desde CPU: %s\n", motivo)
 	}
-
+	ProcesoEnCPU = nil
 	w.WriteHeader(http.StatusOK)
 }
 

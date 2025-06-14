@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisoputnfrba/tp-golang/cpu/globals"
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 )
 
@@ -29,30 +28,41 @@ func Decode(linea string) Instruccion {
 	}
 	return Instruccion{
 		Nombre:    partes[0],
-		Operandos: partes[1:],
+		Operandos: partes[0:], //lo cambiamos de 1 a 0, porque sino se rompía en el caso IO al llamar Operandos 0
 	}
 }
 
 //var currentPID = ProcesoActual.PID
 
-func Execute(instr Instruccion) {
+func Execute(instr Instruccion, pid int) {
+	fmt.Println("Al entrar en Execute, la instrucción es:", instr.Nombre)
 	switch instr.Nombre {
 	case "NO_OP":
 		logger.Debugf("Ejecutando NO_OP")
 		time.Sleep(500 * time.Millisecond) // Simula una operación vacía
-	case "I/O":
+	case "I/O", "IO":
+
+		//var pcb PCB
+
+		//PCBCPU = &pcb
+
+		fmt.Println("Instru:---------   ", instr.Operandos[0])
 		dispositivo := instr.Operandos[0]
 		logger.Debugf("Ejecutando I/O con dispositivo: %s", dispositivo)
-
+		fmt.Println("El pid 1 es:", pid)
 		// Avisarle al Kernel
 		data := map[string]interface{}{
-			"pid":         globals.PCBCPU.PID,
+			"pid":         pid,
 			"motivo":      "IO",
 			"dispositivo": dispositivo,
 		}
+		fmt.Println("El pid 2 es:", pid)
+		fmt.Println("Paso del data", instr.Nombre)
 		jsonData, _ := json.Marshal(data)
-		url := fmt.Sprintf("http://%s:%d/cpu_finalizo", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
+		//url := fmt.Sprintf("http://%s:%d/cpu_finalizo", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
+		url := "http://127.0.0.1:8001/cpu_finalizo"
 		http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+
 	case "EXIT":
 		logger.Debugf("Ejecutando EXIT")
 		// Acá marcarías la finalización del proceso. Por ahora, solo log.

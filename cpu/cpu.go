@@ -20,14 +20,39 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 	fmt.Fprintln(respuesta, "Hola, soy la CPU ")
 }
 
+/*
+	func notificarFinEjecucion(pid int, motivo string) {
+		url := "http://localhost:8001/cpu_finalizo"
+		body := map[string]interface{}{
+			"pid":    pid,
+			"motivo": motivo,
+		}
+		jsonData, _ := json.Marshal(body)
+		http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	}
+*/
 func notificarFinEjecucion(pid int, motivo string) {
 	url := "http://localhost:8001/cpu_finalizo"
+
 	body := map[string]interface{}{
 		"pid":    pid,
 		"motivo": motivo,
 	}
-	jsonData, _ := json.Marshal(body)
-	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+
+	jsonData, err := json.Marshal(body)
+	if err != nil {
+		fmt.Printf("Error al serializar notificación de fin de ejecución: %v\n", err)
+		return
+	}
+
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		fmt.Printf("Error al notificar fin de ejecución al Kernel: %v\n", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	fmt.Printf("✅ Notificación enviada al Kernel: PID=%d, Motivo=%s\n", pid, motivo)
 }
 
 /*
@@ -82,23 +107,24 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		logger.Logger.Info("Instrucción obtenida", "Nombre", instr.Nombre, "Operandos", instr.Operandos)
 
 		// 3. Execute
-		utils.Execute(instr)
+		utils.Execute(instr, pcb.PID)
 		logger.Logger.Info("EXECUTE", "ID_CPU", idCPU, "PID", pcb.PID, "Instruccion", instr.Nombre)
-		utils.Execute(instr)
 
 		// 4. Verificar tipo de instrucción y notificar
+		fmt.Println(instr.Nombre)
 		switch instr.Nombre {
 		case "EXIT":
 			notificarFinEjecucion(pcb.PID, "EXIT")
 			return
-		case "IO":
+		case "I/O", "IO":
 			fmt.Printf("entreee io pa")
 			notificarFinEjecucion(pcb.PID, "IO")
-			return
+			// return
 		default:
 			fmt.Printf("entreee cpu noop pa")
 			notificarFinEjecucion(pcb.PID, "NOOP")
-			pcb.PC++
+			//pcb.PC++
+
 		}
 		// 5. CHECK INTERRUPT
 		interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
@@ -117,6 +143,12 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 }
 
 func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
+	var pcb utils.PCB
+	if err := json.NewDecoder(r.Body).Decode(&pcb); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+
 	if r.Method != http.MethodPost {
 		http.Error(w, "Método no permitido", http.StatusMethodNotAllowed)
 		return
@@ -132,7 +164,7 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 	logger.Logger.Info("Instrucción recibida", "linea", linea)
 
 	instr := utils.Decode(linea)
-	utils.Execute(instr)
+	utils.Execute(instr, pcb.PID)
 
 	fmt.Fprintln(w, "Instrucción procesada correctamente")
 }

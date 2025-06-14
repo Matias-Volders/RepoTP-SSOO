@@ -6,3 +6,5 @@ type PCB struct {
 	EstadoActual string `json:"estado"`
 	TiempoUsado  string `json:"tiempo_usado"`
 }
+
+var PCBCPU *PCB

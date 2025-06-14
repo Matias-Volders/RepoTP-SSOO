@@ -8,6 +8,7 @@ type Config struct {
 	PuertoKernel  int    `json:"puerto_kernel"`
 }
 
+/*
 type PCB struct {
 	PID          int    `json:"pid"`
 	PC           int    `json:"pc"`
@@ -15,7 +16,7 @@ type PCB struct {
 	TiempoUsado  string `json:"tiempo_usado"`
 }
 
+var PCBCPU *PCB
+*/
 // Variable global
 var ConfigCPU *Config
-
-var PCBCPU *PCB
