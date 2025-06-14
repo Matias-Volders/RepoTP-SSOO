@@ -1,0 +1,148 @@
+package utils
+
+import (
+	"sync"
+
+	"github.com/sisoputnfrba/tp-golang/cpu/logger"
+)
+
+// EntradaCache representa una página en la caché de páginas.
+type EntradaCache struct {
+	PID          int    // Identificador del proceso al que pertenece
+	NumeroPagina int    // Número de página lógica
+	Contenido    []byte // Contenido de la página
+	Modificada   bool   // Bit de “dirty”: si se escribió, hay que hacer write-back
+	Usada        bool   // Bit de uso para CLOCK / CLOCK-M
+}
+
+// CachePaginas es la estructura principal de la caché.
+type CachePaginas struct {
+	Entradas    []*EntradaCache // Slice con las entradas actuales
+	Tamanio     int             // Máximo de entradas; 0 deshabilita la caché
+	Reemplazo   string          // “CLOCK” o “CLOCK-M”
+	indiceClock int             // Puntero para el algoritmo CLOCK
+	mutex       sync.Mutex      // Para proteger accesos concurrentes
+}
+
+// NuevaCachePaginas crea e inicializa una caché.
+// - tamanio: número máximo de páginas en caché (0 = deshabilitada).
+// - algoritmo: “CLOCK” o “CLOCK-M”.
+func NuevaCachePaginas(tamanio int, algoritmo string) *CachePaginas {
+	return &CachePaginas{
+		Entradas:    make([]*EntradaCache, 0, tamanio),
+		Tamanio:     tamanio,
+		Reemplazo:   algoritmo,
+		indiceClock: 0,
+	}
+}
+
+// Buscar intenta obtener la página pid/pagina de la caché.
+// Si la encuentra, marca el bit Usada = true y la devuelve.
+func (cache *CachePaginas) Buscar(pid, pagina int) (*EntradaCache, bool) {
+	cache.mutex.Lock()
+	defer cache.mutex.Unlock()
+
+	for _, e := range cache.Entradas {
+		if e.PID == pid && e.NumeroPagina == pagina {
+			e.Usada = true
+			return e, true
+		}
+	}
+	return nil, false
+}
+
+// Inserta una nueva página en la caché.
+// Si está llena, llama a reemplazarEntrada.
+func (cache *CachePaginas) Agregar(pid, pagina int, contenido []byte) {
+	cache.mutex.Lock()
+	defer cache.mutex.Unlock()
+
+	// Construyo la nueva entrada
+	nueva := &EntradaCache{
+		PID:          pid,
+		NumeroPagina: pagina,
+		Contenido:    contenido,
+		Modificada:   false,
+		Usada:        true,
+	}
+
+	if cache.Tamanio == 0 {
+		// Caché deshabilitada: no hago nada
+		return
+	}
+	if len(cache.Entradas) < cache.Tamanio {
+		// Aún hay lugar
+		cache.Entradas = append(cache.Entradas, nueva)
+		return
+	}
+	// Ya está llena → reemplazo
+	cache.reemplazarEntrada(nueva)
+}
+
+// reemplazarEntrada aplica CLOCK o CLOCK-M según cache.Reemplazo.
+func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) {
+	n := len(cache.Entradas)
+	for {
+		e := cache.Entradas[cache.indiceClock]
+
+		switch cache.Reemplazo {
+		case "CLOCK":
+			if !e.Usada {
+				cache.writeBackSiNecesario(e)
+				cache.Entradas[cache.indiceClock] = nueva
+				cache.avanzarClock(n)
+				return
+			}
+			// le damos “segunda oportunidad”
+			e.Usada = false
+
+		case "CLOCK-M":
+			// 1ª pasada: Uso=false, Modificada=false
+			if !e.Usada && !e.Modificada {
+				cache.Entradas[cache.indiceClock] = nueva
+				cache.avanzarClock(n)
+				return
+			}
+			// 2ª pasada: Uso=false, Modificada=true
+			if !e.Usada && e.Modificada {
+				cache.writeBackSiNecesario(e)
+				cache.Entradas[cache.indiceClock] = nueva
+				cache.avanzarClock(n)
+				return
+			}
+			e.Usada = false
+		}
+
+		cache.avanzarClock(n)
+	}
+}
+
+// avanzarClock mueve el puntero al siguiente índice, en forma circular.
+func (cache *CachePaginas) avanzarClock(n int) {
+	cache.indiceClock = (cache.indiceClock + 1) % n
+}
+
+// writeBackSiNecesario envía la página modificada a Memoria antes de reemplazarla.
+func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
+	if e.Modificada {
+		// Aquí iría el POST a Memoria: escribir e.Contenido en la dirección física.
+		logger.Infof("Cache → Write-back PID %d, página %d", e.PID, e.NumeroPagina)
+	}
+}
+
+// EliminarProceso limpia todas las entradas de un PID dado,
+// haciendo write-back de las que estén marcadas como modificadas.
+func (cache *CachePaginas) EliminarProceso(pid int) {
+	cache.mutex.Lock()
+	defer cache.mutex.Unlock()
+
+	var filtradas []*EntradaCache
+	for _, e := range cache.Entradas {
+		if e.PID == pid {
+			cache.writeBackSiNecesario(e)
+			continue // no la copiamos
+		}
+		filtradas = append(filtradas, e)
+	}
+	cache.Entradas = filtradas
+}
