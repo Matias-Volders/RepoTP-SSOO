@@ -43,3 +43,7 @@ func InitLogger(logLevel string) {
 func Debugf(format string, a ...interface{}) {
 	fmt.Printf("[DEBUG] "+format+"\n", a...)
 }
+
+func Infof(format string, a ...interface{}) {
+	Logger.Info(fmt.Sprintf(format, a...))
+}

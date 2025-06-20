@@ -188,9 +188,18 @@ func main() {
 
 	logger.InitLogger("DEBUG")
 
+
+    // Cargar configuración
 	config := utils.CargarConfig("cpu/config.json")
-	//utils.InitTLB(config.EntradasTLB)
-	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
+
+	// Inicializar TLB global
+	utils.InitTLB(config.EntradasTLB)
+    logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
+
+	// Inicializar Caché de páginas global
+	utils.CacheGlobal = utils.NuevaCachePaginas(config.CacheEntradas, config.CacheReemplazo)
+	logger.Logger.Info("Caché inicializada", "Entradas", config.CacheEntradas, "Algoritmo", config.CacheReemplazo)
+
 
 	// Realizar handshake con el Kernel
 	handshake := map[string]interface{}{

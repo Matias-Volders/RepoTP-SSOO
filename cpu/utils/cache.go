@@ -24,6 +24,9 @@ type CachePaginas struct {
 	mutex       sync.Mutex      // Para proteger accesos concurrentes
 }
 
+var CacheGlobal *CachePaginas
+
+
 // NuevaCachePaginas crea e inicializa una caché.
 // - tamanio: número máximo de páginas en caché (0 = deshabilitada).
 // - algoritmo: “CLOCK” o “CLOCK-M”.

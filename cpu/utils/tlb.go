@@ -21,7 +21,7 @@ type TLB struct {
 var TLBGlobal *TLB
 
 // Inicializa la TLB con una capacidad máxima y con una cantidad fija de entradas
-func InitTLB(capacidad int, cantidad int) {
+func InitTLB(capacidad int) {
 	TLBGlobal = &TLB{
 		entradas:  list.New(),
 		capacidad: capacidad,

@@ -19,6 +19,15 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	pagina := direccionLogica / tamanioPagina // calcular número de página
 	desplazamiento := direccionLogica % tamanioPagina
 
+	// 1. Buscar en la caché de páginas
+	if entrada, ok := utils.CacheGlobal.Buscar(pid, pagina); ok {
+		logger.Infof("CACHE HIT: PID=%d Página=%d", pid, pagina)
+		direccionFisica := entrada.NumeroPagina*tamanioPagina + desplazamiento
+		return direccionFisica, nil
+	}
+	logger.Infof("CACHE MISS: PID=%d Página=%d", pid, pagina)
+
+	// 2. Buscar en la TLB
 	marco, encontrado := utils.TLBGlobal.Buscar(pid, pagina)
 	if encontrado {
 		logger.Infof("TLB HIT: PID=%d Página=%d → Marco=%d", pid, pagina, marco)
@@ -33,6 +42,10 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 
 		utils.TLBGlobal.Agregar(pid, pagina, marco)
 	}
+
+	// 3. Simular carga de contenido desde Memoria para agregarlo a la caché
+	contenidoSimulado := make([]byte, tamanioPagina) 
+	utils.CacheGlobal.Agregar(pid, pagina, contenidoSimulado)
 
 	direccionFisica := marco*tamanioPagina + desplazamiento
 	return direccionFisica, nil
