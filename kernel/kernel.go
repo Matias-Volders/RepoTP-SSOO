@@ -31,7 +31,17 @@ func iniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 */
 func main() {
 	// Leer archivo de configuración
-	config := utils.LeerConfig("kernel/config.json")
+	config := utils.LeerConfig("kernel/configs/configFIFO.json")
+
+	/*var rutaConfig string
+	if len(os.Args) > 1 {
+		rutaConfig = os.Args[1]
+	} else {
+		rutaConfig = "kernel/config.json" // valor por defecto
+	}
+
+	config := utils.LeerConfig(rutaConfig)
+	globals.Configglobal = config*/ // DECIDE QUE ALGORITMO EMPIEZA
 
 	/*
 		rutaConfig := "kernel/config.json"

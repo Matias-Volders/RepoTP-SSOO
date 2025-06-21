@@ -1,14 +1,20 @@
 package globals
 
 type Config struct {
-	IPMemoria     string `json:"ip_memoria"`
-	PuertoMemoria int    `json:"puerto_memoria"`
-
-	PuertoKernel int    `json:"puerto_kernel"`
-	LogLevel     string `json:"log_level"`
+	IPMemoria             string  `json:"ip_memory"`
+	PuertoMemoria         int     `json:"port_memory"`
+	SchedulerAlgorithm    string  `json:"scheduler_algorithm"`
+	ReadyIngressAlgorithm string  `json:"ready_ingress_algorithm"`
+	Alpha                 float64 `json:"alpha"`
+	InitialEstimate       float64 `json:"initial_estimate"`
+	SuspensionTime        int     `json:"suspension_time"`
+	LogLevel              string  `json:"log_level"`
+	PuertoKernel          int     `json:"port_kernel"`
+	IPKernel              string  `json:"ip_kernel"`
 }
 
 var ConfigGlobal Config
+
 var MemoriaListo = make(chan struct{}) //canal para desbloquear el proceso inicial
 var IPCPU string
 var PuertoCPU int
@@ -21,3 +27,10 @@ type DispositivoIO struct {
 }
 
 var IOSRegistrados = make(map[string]DispositivoIO)
+
+type CPURegistrada struct {
+	IP     string
+	Puerto int
+}
+
+var CPUsConectadas = make(map[string]CPURegistrada) // key = ID tipo "CPU1", "CPU2"

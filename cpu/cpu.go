@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 
+	//"strconv"
+
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 	"github.com/sisoputnfrba/tp-golang/cpu/utils"
 )
@@ -20,23 +22,37 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 	fmt.Fprintln(respuesta, "Hola, soy la CPU ")
 }
 
-/*
-	func notificarFinEjecucion(pid int, motivo string) {
-		url := "http://localhost:8001/cpu_finalizo"
-		body := map[string]interface{}{
-			"pid":    pid,
-			"motivo": motivo,
-		}
-		jsonData, _ := json.Marshal(body)
-		http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+/*func notificarFinEjecucion(pcb utils.PCB, motivo string) {
+	body := map[string]interface{}{
+		"pid":    pcb.PID,
+		"motivo": motivo,
+		"cpu":    puertoCPU,
+		"pc":     pcb.PC,  // ✅ Enviamos el PC actualizado
 	}
+
+	jsonData, _ := json.Marshal(body)
+	url := "http://127.0.0.1:8001/cpu_finalizo"
+
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		fmt.Printf("❌ Error al notificar fin de ejecución al Kernel: %v\n", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	fmt.Printf("✅ Notificación enviada al Kernel: PID=%d, Motivo=%s, PC=%d\n", pcb.PID, motivo, pcb.PC)
+}
 */
-func notificarFinEjecucion(pid int, motivo string) {
+
+var puertoCPU int
+
+/*func notificarFinEjecucion(pid int, motivo string) {
 	url := "http://localhost:8001/cpu_finalizo"
 
 	body := map[string]interface{}{
 		"pid":    pid,
 		"motivo": motivo,
+		"cpu":    strconv.Itoa(puertoCPU), // ⚠️ lo mandamos como string
 	}
 
 	jsonData, err := json.Marshal(body)
@@ -53,7 +69,7 @@ func notificarFinEjecucion(pid int, motivo string) {
 	defer resp.Body.Close()
 
 	fmt.Printf("✅ Notificación enviada al Kernel: PID=%d, Motivo=%s\n", pid, motivo)
-}
+}*/
 
 /*
 	func notificarFinEjecucion(pid int, motivo string) {
@@ -77,6 +93,7 @@ func notificarFinEjecucion(pid int, motivo string) {
 		log.Printf("✅ Proceso PID %d notificado al Kernel con motivo: %s", pid, motivo)
 	}
 */
+/*
 func manejarExec(w http.ResponseWriter, r *http.Request) {
 	var pcb utils.PCB
 	if err := json.NewDecoder(r.Body).Decode(&pcb); err != nil {
@@ -92,13 +109,89 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 	kernelURL := "http://127.0.0.1:8001"
 	for {
 
-		// 1. Fetch
+		// 1. FETCH
 		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
-
 		if err != nil {
 			logger.Logger.Error("Error al hacer fetch a Memoria", "error", err)
 			http.Error(w, "Error en fetch", http.StatusInternalServerError)
-			fmt.Printf("holaaa")
+			return
+		}
+		// 2. Decode
+		instr := utils.Decode(instrStr)
+		logger.Logger.Info("Instrucción obtenida", "Nombre", instr.Nombre, "Operandos", instr.Operandos)
+
+		// 3. Execute
+		utils.Execute(instr, pcb.PID)
+		//logger.Logger.Info("EXECUTE", "ID_CPU", idCPU, "PID", pcb.PID, "Instruccion", instr.Nombre)
+		fmt.Println("---------------------------------------------------------------", instr.Nombre)
+		// 4. Verificar tipo de instrucción y notificar
+
+		fmt.Printf("🚀 Ejecutando instrucción para PID %d: %s\n", pcb.PID, instr.Nombre)
+
+		switch instr.Nombre {
+		case "EXIT":
+			notificarFinEjecucion(pcb.PID, "EXIT")
+			return // 🔥 Corta el for completo
+
+		case "I/O", "IO":
+			fmt.Println("entreee io pa")
+			notificarFinEjecucion(pcb.PID, "IO")
+			return // 🔥 También lo corta
+
+		default:
+			fmt.Println("entreee cpu noop pa")
+			notificarFinEjecucion(pcb.PID, "NOOP")
+
+		}
+
+		// 5. CHECK INTERRUPT
+		interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
+		if err != nil {
+			logger.Logger.Error("Error al verificar interrupción", "error", err)
+		}
+		if interrumpido {
+			logger.Logger.Info("Proceso interrumpido por Kernel", "PID", pcb.PID)
+			notificarFinEjecucion(pcb.PID, "INTERRUPCION")
+			return
+		}
+		//return
+		pcb.PC++
+	}
+}
+*/
+
+func notificarFinEjecucionConPC(pid int, motivo string, pc int) {
+	url := "http://localhost:8001/cpu_finalizo"
+	body := map[string]interface{}{
+		"pid":    pid,
+		"motivo": motivo,
+		"pc":     pc, // 💥 Esto es clave
+		"cpu":    idCPU,
+	}
+	jsonData, _ := json.Marshal(body)
+	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+}
+
+func manejarExec(w http.ResponseWriter, r *http.Request) {
+	var tempPCB utils.PCB
+	if err := json.NewDecoder(r.Body).Decode(&tempPCB); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+
+	pcb := &tempPCB // 🚨 puntero al PCB original
+
+	logger.Logger.Info("Recibí proceso para ejecutar", "PID", pcb.PID, "PC", pcb.PC)
+
+	memoriaURL := "http://127.0.0.1:8002"
+	kernelURL := "http://127.0.0.1:8001"
+
+	for {
+		// 1. FETCH
+		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
+		if err != nil {
+			logger.Logger.Error("Error al hacer fetch a Memoria", "error", err)
+			http.Error(w, "Error en fetch", http.StatusInternalServerError)
 			return
 		}
 
@@ -108,37 +201,34 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 
 		// 3. Execute
 		utils.Execute(instr, pcb.PID)
-		logger.Logger.Info("EXECUTE", "ID_CPU", idCPU, "PID", pcb.PID, "Instruccion", instr.Nombre)
+		fmt.Printf("🚀 Ejecutando instrucción para PID %d: %s\n", pcb.PID, instr.Nombre)
 
 		// 4. Verificar tipo de instrucción y notificar
-		fmt.Println(instr.Nombre)
 		switch instr.Nombre {
 		case "EXIT":
-			notificarFinEjecucion(pcb.PID, "EXIT")
+			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC)
 			return
-		case "I/O", "IO":
-			fmt.Printf("entreee io pa")
-			notificarFinEjecucion(pcb.PID, "IO")
-			// return
-		default:
-			fmt.Printf("entreee cpu noop pa")
-			notificarFinEjecucion(pcb.PID, "NOOP")
-			//pcb.PC++
 
+		case "I/O", "IO":
+			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC)
+			pcb.PC++
+			return
+
+		default:
+			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC)
+			pcb.PC++ // ✅ mover acá el incremento, solo para NO_OP u otra instrucción
 		}
+
 		// 5. CHECK INTERRUPT
 		interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
 		if err != nil {
 			logger.Logger.Error("Error al verificar interrupción", "error", err)
 		}
 		if interrumpido {
-			logger.Logger.Info("Proceso interrumpido por Kernel", "PID", pcb.PID, "ID_CPU", idCPU)
-			notificarFinEjecucion(pcb.PID, "INTERRUPCION")
+			logger.Logger.Info("Proceso interrumpido por Kernel", "PID", pcb.PID)
+			notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC)
 			return
 		}
-
-		// Si no fue interrumpido, avanzar PC
-		pcb.PC++
 	}
 }
 
@@ -184,22 +274,14 @@ func main() {
 	if len(os.Args) < 2 {
 		log.Fatal("Debe pasar el ID de la CPU como argumento ")
 	}
-	idCPU := os.Args[1]
+	idCPU = os.Args[1]
 
 	logger.InitLogger("DEBUG")
 
-
-    // Cargar configuración
 	config := utils.CargarConfig("cpu/config.json")
-
-	// Inicializar TLB global
-	utils.InitTLB(config.EntradasTLB)
-    logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
-
-	// Inicializar Caché de páginas global
-	utils.CacheGlobal = utils.NuevaCachePaginas(config.CacheEntradas, config.CacheReemplazo)
-	logger.Logger.Info("Caché inicializada", "Entradas", config.CacheEntradas, "Algoritmo", config.CacheReemplazo)
-
+	puertoCPU = config.PuertoCPU
+	//utils.InitTLB(config.EntradasTLB)
+	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
 
 	// Realizar handshake con el Kernel
 	handshake := map[string]interface{}{
