@@ -73,7 +73,7 @@ func notificarFinIO(pid int) {
 	jsonData, _ := json.Marshal(body)
 	resp, err := http.Post("http://localhost:8001/fin_io", "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		log.Printf("❌ Error notificando al Kernel: %v", err)
+		log.Printf("Error notificando al Kernel: %v", err)
 	} else {
 		defer resp.Body.Close()
 		log.Printf("📤 Notificación enviada al Kernel para PID %d", pid)
@@ -95,10 +95,12 @@ func main() {
 	go func() {
 		err := utils.HacerHandshakeConKernel("IO", "127.0.0.1", 8003)
 		if err != nil {
-			log.Println("❌ Error al hacer handshake con el Kernel:", err)
+			log.Println("Error al hacer handshake con el Kernel:", err)
 		}
 	}()
 
 	log.Printf("IO escuchando en %s...\n", ":8003")
 	log.Fatal(http.ListenAndServe(":8003", nil))
 }
+
+//validar

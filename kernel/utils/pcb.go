@@ -8,7 +8,7 @@ type PCB struct {
 	EstadoActual string  // Estado actual del proceso
 	TiempoUsado  float64 // Tiempo acumulado o usado (para el ck2 no sirve pero para el 3 puede ser util)
 	// Tengo la duda de si TiempoUsado no debería ser un int o un float
-	EstimadoRafaga float64 `json:"estimado_rafaga"` // 🔥 nuevo campo para SJF
+	EstimadoRafaga float64 `json:"estimado_rafaga"` // nuevo campo para SJF
 }
 
 // Crea un proceso con los datos necesarios

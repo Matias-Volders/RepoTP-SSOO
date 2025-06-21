@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"os"
 
-	//"strconv"
+	"strconv"
 
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 	"github.com/sisoputnfrba/tp-golang/cpu/utils"
@@ -97,7 +97,6 @@ var puertoCPU int
 func manejarExec(w http.ResponseWriter, r *http.Request) {
 	var pcb utils.PCB
 	if err := json.NewDecoder(r.Body).Decode(&pcb); err != nil {
-		http.Error(w, "JSON inválido", http.StatusBadRequest)
 		return
 	}
 
@@ -161,15 +160,34 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 */
 
 func notificarFinEjecucionConPC(pid int, motivo string, pc int) {
+
+	fmt.Printf("Antessssssss")
 	url := "http://localhost:8001/cpu_finalizo"
-	body := map[string]interface{}{
+
+	/*body := map[string]interface{}{
 		"pid":    pid,
 		"motivo": motivo,
-		"pc":     pc, // 💥 Esto es clave
-		"cpu":    idCPU,
+		"pc":     pc,
+		"cpu":    idCPU,                   // nombre lógico (ej: CPU004)
+		"puerto": strconv.Itoa(puertoCPU), // ⚠️ nuevo campo con el puerto
+	}*/
+	var datos struct {
+		PID    int    `json:"pid"`
+		Motivo string `json:"motivo"`
+		PC     int    `json:"pc"`
+		CPU    string `json:"cpu"`    // nombre lógico o ID
+		Puerto string `json:"puerto"` // nuevo campo
 	}
-	jsonData, _ := json.Marshal(body)
+	datos.Motivo = motivo
+	datos.PID = pid
+	datos.PC = pc
+	datos.Puerto = strconv.Itoa(puertoCPU)
+	datos.CPU = idCPU
+
+	jsonData, _ := json.Marshal(datos)
 	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	fmt.Printf("%v", jsonData)
+	fmt.Printf("%v", datos)
 }
 
 func manejarExec(w http.ResponseWriter, r *http.Request) {
@@ -212,7 +230,6 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		case "I/O", "IO":
 			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC)
 			pcb.PC++
-			return
 
 		default:
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC)

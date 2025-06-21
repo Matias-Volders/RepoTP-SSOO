@@ -138,12 +138,12 @@ func enviarAlKernel(data map[string]interface{}) {
 
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		logger.Debugf("❌ Error al enviar notificación al Kernel: %v", err)
+		logger.Debugf("Error al enviar notificación al Kernel: %v", err)
 		return
 	}
 	defer resp.Body.Close()
 
-	logger.Debugf("✅ Notificación enviada al Kernel")
+	logger.Debugf("Notificación enviada al Kernel")
 }
 
 type Config struct {
@@ -196,7 +196,7 @@ func HacerHandshakeConKernel(modulo string, ip string, puerto int) error {
 		return fmt.Errorf("el Kernel respondió con status: %d", resp.StatusCode)
 	}
 
-	log.Println("✅ Handshake con Kernel enviado desde CPU")
+	log.Println("Handshake con Kernel enviado desde CPU")
 	return nil
 }
 

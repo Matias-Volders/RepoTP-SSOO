@@ -15,17 +15,17 @@ import (
 func CargarConfig(path string) *globals.Config {
 	file, err := os.Open(path)
 	if err != nil {
-		log.Fatalf("❌ No se pudo abrir el archivo de configuración: %v", err)
+		log.Fatalf("No se pudo abrir el archivo de configuración: %v", err)
 	}
 	defer file.Close()
 
 	var cfg globals.Config
 	decoder := json.NewDecoder(file)
 	if err := decoder.Decode(&cfg); err != nil {
-		log.Fatalf("❌ Error al parsear config.json: %v", err)
+		log.Fatalf("Error al parsear config.json: %v", err)
 	}
 
-	log.Printf("✅ Config cargada: %+v", cfg)
+	log.Printf("Config cargada: %+v", cfg)
 	return &cfg
 }
 
