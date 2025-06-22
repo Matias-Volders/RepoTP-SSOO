@@ -90,6 +90,7 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		*/
 	case "CPU":
 		idCPU := fmt.Sprintf("CPU%d", datos.Puerto)
+		log.Printf("Guardando proceso en ProcesosEnEjecucion con clave '%s'", idCPU)
 		globals.CPUsConectadas[idCPU] = globals.CPURegistrada{
 			IP:     datos.IP,
 			Puerto: datos.Puerto,
@@ -475,15 +476,15 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fmt.Printf("✅ Recibido de CPU %s (puerto %s): PID=%d motivo=%s PC=%d\n", datos.CPU, datos.Puerto, datos.PID, datos.Motivo, datos.PC)
+	fmt.Printf(" Recibido de CPU %s (puerto %s): PID=%d motivo=%s PC=%d\n", datos.CPU, datos.Puerto, datos.PID, datos.Motivo, datos.PC)
 
-	claveCPU := r.RemoteAddr
+	//claveCPU := r.RemoteAddr
 
-	//hacerlo entre la ip del cliente concatenada
-	fmt.Println("Clave es;", claveCPU)
-	proceso := ProcesosEnEjecucion[claveCPU]
-	//proceso := ProcesosEnEjecucion[datos.CPU]
-	log.Printf("🔎 Valor actual en mapa para clave '%s': %+v", datos.CPU, proceso)
+	// al proceso le damos el id y el puerto
+
+	clave := fmt.Sprintf("%s:%s", datos.CPU, datos.Puerto)
+	proceso := ProcesosEnEjecucion[clave]
+	log.Printf("Valor actual en mapa para clave '%s': %+v", datos.CPU, proceso)
 
 	if proceso == nil {
 		log.Printf("No se encontró el proceso en ejecución en CPU %s con PID %d", datos.CPU, datos.PID)
@@ -499,6 +500,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		CPUsDisponibles <- struct{}{}
 
 	case "IO", "I/O":
+		fmt.Printf("Entrando al Ioooooo")
 		proceso.EstadoActual = "BLOCKED"
 		ColaBlocked = append(ColaBlocked, proceso)
 		go EnviarIO(datos.PID, 2)
