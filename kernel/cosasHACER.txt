@@ -1,0 +1,4 @@
+
+PASAR EL ALGORITMO DE PLANIN POR PARAMETRO
+
+cuando identificas la instruccion, mandas a que se ejecute la iO, previamente chequeando que tengas instancias de esa IO, en caso de que no tenga libres, se bloquea. Si tiene, ingresa

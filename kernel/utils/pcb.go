@@ -3,12 +3,13 @@ package utils
 import "github.com/sisoputnfrba/tp-golang/kernel/globals"
 
 type PCB struct {
-	PID          int     /// Identificador del proceso
-	PC           int     // Program Counter
-	EstadoActual string  // Estado actual del proceso
-	TiempoUsado  float64 // Tiempo acumulado o usado (para el ck2 no sirve pero para el 3 puede ser util)
-	// Tengo la duda de si TiempoUsado no debería ser un int o un float
+	PID            int
+	PC             int
+	EstadoActual   string
+	TiempoUsado    float64 // Tiempo acumulado o usado (para el ck2 no sirve pero para el 3 puede ser util)
 	EstimadoRafaga float64 `json:"estimado_rafaga"` // nuevo campo para SJF
+	IP             string
+	Puerto         int
 }
 
 // Crea un proceso con los datos necesarios

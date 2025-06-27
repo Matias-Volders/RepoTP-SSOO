@@ -170,38 +170,6 @@ func EnviarProcesoAMemoria(pid int, tamanio int, archivo string) {
 	log.Printf("Proceso PID %d enviado a Memoria. Respuesta: %s", pid, string(body))
 }
 
-/*
-func EnviarProcesoAMemoria(pid int, tamanio int) {
-	// Creamos una estructura con los datos que espera Memoria (pid y tamaño)
-	proceso := ProcesoParaMemoria{
-		PID:     pid,
-		Tamanio: tamanio
-	}
-
-	// Convertimos esa estructura a JSON para poder enviarla por HTTP
-	jsonData, err := json.Marshal(proceso)
-	if err != nil {
-		log.Println("Error al convertir el proceso a JSON:", err)
-		return
-	}
-
-	// URL del endpoint /init de Memoria
-
-	url := "http://localhost:8002/init" // a borrar. queremos que no esten hardcodeadas
-	//url := fmt.Sprintf("http://%s:%d/init", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
-
-	// Creamos el POST con el JSON en el cuerpo, especificando tipo "application/json"
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	if err != nil {
-		log.Println("Error al enviar el proceso a Memoria:", err)
-		return
-	}
-	defer resp.Body.Close()
-
-	// Si todo salió bien, mostramos el código de respuesta
-	log.Println("Proceso enviado a Memoria. Código HTTP:", resp.StatusCode)
-}
-*/
 // -----------------------------------------------------------------------------
 // Funciones de la cola de procesos
 // -----------------------------------------------------------------------------
@@ -248,6 +216,8 @@ func PlanificadorLargoPlazo() {
 var ProcesosEnEjecucion = make(map[string]*PCB)
 
 func DespacharProcesoACPU(pcb *PCB, ip string, puerto int) bool {
+	pcb.IP = ip
+	pcb.Puerto = puerto
 	// Serializar el PCB
 	jsonData, err := json.Marshal(pcb)
 	if err != nil {
@@ -259,8 +229,6 @@ func DespacharProcesoACPU(pcb *PCB, ip string, puerto int) bool {
 	url := fmt.Sprintf("http://%s:%d/exec", ip, puerto)
 
 	// Guardar el proceso en el mapa global como en ejecución
-	// usamos el puerto como string, porque así lo manda la CPU luego en el POST
-	//ProcesosEnEjecucion[strconv.Itoa(puerto)] = pcb
 	clave := fmt.Sprintf("%s:%d", ip, puerto)
 	ProcesosEnEjecucion[clave] = pcb
 	// Enviar el POST a la CPU
@@ -513,6 +481,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		proceso.PC = datos.PC
 		proceso.EstadoActual = "READY"
 		ColaReady = append(ColaReady, proceso)
+		//delete(ProcesosEnEjecucion, datos.CPU)
 		CanalReady <- struct{}{}
 		log.Printf("↩️ Proceso PID %d devuelto a READY con nuevo PC = %d", datos.PID, datos.PC)
 		CPUsDisponibles <- struct{}{}

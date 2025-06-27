@@ -1,8 +1,0 @@
-claveCPU := r.RemoteAddr
-
-HAY QUE HACER QUE NO MANDE EL IP PUERTO DEL REQUEST. SINO QUE TOME EL PUERTO DCPU 8004
-que clave en vez de tomar el remote addres que se haga entre la ip del clientne que se conecto y le concatenas el puerto que te vino en la estructura
-
-PASAR EL ALGORITMO DE PLANIN POR PARAMETRO
-
-cuando identificas la instruccion, mandas a que se ejecute la iO, previamente chequeando que tengas instancias de esa IO, en caso de que no tenga libres, se bloquea. Si tiene, ingresa

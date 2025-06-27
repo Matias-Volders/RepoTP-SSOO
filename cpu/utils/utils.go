@@ -19,8 +19,6 @@ type Instruccion struct {
 	Operandos []string
 }
 
-/*
-// Transforma un string en una Instruccion estructurada
 func Decode(linea string) Instruccion {
 	logger.Logger.Debug("Decodificando línea: " + linea)
 	partes := strings.Fields(linea)
@@ -33,68 +31,7 @@ func Decode(linea string) Instruccion {
 	}
 }
 
-//var currentPID = ProcesoActual.PID
-
-func Execute(instr Instruccion, pid int) {
-	fmt.Println("Al entrar en Execute, la instrucción es:", instr.Nombre)
-	switch instr.Nombre {
-	case "NO_OP":
-		logger.Debugf("Ejecutando NO_OP")
-		time.Sleep(500 * time.Millisecond) // Simula una operación vacía
-	case "I/O", "IO":
-
-		//var pcb PCB
-
-		//PCBCPU = &pcb
-
-		fmt.Println("Instru:---------   ", instr.Operandos[0])
-		dispositivo := instr.Operandos[0]
-		logger.Debugf("Ejecutando I/O con dispositivo: %s", dispositivo)
-
-		// Avisarle al Kernel
-		data := map[string]interface{}{
-			"pid":         pid,
-			"motivo":      "IO",
-			"dispositivo": dispositivo,
-		}
-
-		fmt.Println("Paso del data", instr.Nombre)
-		jsonData, _ := json.Marshal(data)
-		//url := fmt.Sprintf("http://%s:%d/cpu_finalizo", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
-		url := "http://127.0.0.1:8001/cpu_finalizo"
-		http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-
-	case "EXIT":
-		logger.Debugf("Ejecutando EXIT")
-		// Acá marcarías la finalización del proceso. Por ahora, solo log.
-
-		data := map[string]interface{}{
-			"pid":    pid,
-			"motivo": "EXIT",
-		}
-
-		jsonData, _ := json.Marshal(data)
-		url := "http://127.0.0.1:8001/cpu_finalizo"
-		http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	default:
-		logger.Debugf("Instrucción no reconocida: %s", instr.Operandos[0])
-	}
-}
-*/
-
-func Decode(linea string) Instruccion {
-	logger.Logger.Debug("Decodificando línea: " + linea)
-	partes := strings.Fields(linea)
-	if len(partes) == 0 {
-		return Instruccion{Nombre: "", Operandos: []string{}}
-	}
-	return Instruccion{
-		Nombre:    partes[0],
-		Operandos: partes[1:],
-	}
-}
-
-func Execute(instr Instruccion, pid int) {
+func Execute(instr Instruccion, pid int, ip string, puerto int, pc int) {
 	fmt.Println("Al entrar en Execute, la instrucción es:", instr.Nombre)
 
 	switch instr.Nombre {
@@ -113,6 +50,9 @@ func Execute(instr Instruccion, pid int) {
 
 		data := map[string]interface{}{
 			"pid":         pid,
+			"ip":          ip,
+			"puerto":      puerto,
+			"pc":          pc,
 			"motivo":      "IO",
 			"dispositivo": dispositivo,
 		}
@@ -122,6 +62,9 @@ func Execute(instr Instruccion, pid int) {
 		logger.Debugf("Ejecutando EXIT")
 		data := map[string]interface{}{
 			"pid":    pid,
+			"ip":     ip,
+			"puerto": puerto,
+			"pc":     pc,
 			"motivo": "EXIT",
 		}
 		enviarAlKernel(data)
@@ -133,17 +76,21 @@ func Execute(instr Instruccion, pid int) {
 
 func enviarAlKernel(data map[string]interface{}) {
 	jsonData, _ := json.Marshal(data)
-	//url := fmt.Sprintf("http://%s:%d/cpu_finalizo", GlobalConfig.IPKernel, GlobalConfig.PuertoKernel)
 	url := "http://127.0.0.1:8001/cpu_finalizo"
 
+	// DEBUG: Mostrar lo que se va a enviar
+	logger.Debugf("[CPU] Enviando notificación al Kernel en %s con data: %+v", url, data)
+
+	// Hacer POST al Kernel
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		logger.Debugf("Error al enviar notificación al Kernel: %v", err)
+		logger.Debugf("❌ Error al enviar notificación al Kernel: %v", err)
 		return
 	}
 	defer resp.Body.Close()
 
-	logger.Debugf("Notificación enviada al Kernel")
+	// Confirmar éxito
+	logger.Debugf("✅ Notificación al Kernel exitosa con datos: %+v", data)
 }
 
 type Config struct {

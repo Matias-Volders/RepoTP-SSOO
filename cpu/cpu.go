@@ -28,14 +28,7 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int) {
 
 	fmt.Printf("Antessssssss")
 	url := "http://localhost:8001/cpu_finalizo"
-	/*
-		body := map[string]interface{}{
-			"pid":    pid,
-			"motivo": motivo,
-			"pc":     pc,
-			"cpu":    idCPU,                   // nombre lógico (ej: CPU004)
-			"puerto": strconv.Itoa(puertoCPU), // ⚠️ nuevo campo con el puerto
-	*/
+
 	var datos struct {
 		PID    int    `json:"pid"`
 		Motivo string `json:"motivo"`
@@ -52,7 +45,7 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int) {
 	jsonData, _ := json.Marshal(datos)
 	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	//fmt.Printf("%v", jsonData)
-	fmt.Printf("datos que estamos ingresando hacie el Kernel:  %v", datos)
+	fmt.Printf("datos que estamos ingresando haci el Kernel:  %v", datos)
 }
 
 func manejarExec(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +56,9 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pcb := &tempPCB // puntero al PCB original
+
+	//logger
+	fmt.Printf("[CPU] Recibido PCB: PID=%d, IP=%s, Puerto=%d\n", pcb.PID, pcb.IP, pcb.Puerto)
 
 	logger.Logger.Info("Recibí proceso para ejecutar", "PID", pcb.PID, "PC", pcb.PC)
 
@@ -83,8 +79,8 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		logger.Logger.Info("Instrucción obtenida", "Nombre", instr.Nombre, "Operandos", instr.Operandos)
 
 		// 3. Execute
-		utils.Execute(instr, pcb.PID)
-		fmt.Printf("🚀 Ejecutando instrucción para PID %d: %s\n", pcb.PID, instr.Nombre)
+		utils.Execute(instr, pcb.PID, pcb.IP, pcb.Puerto, pcb.PC )
+		fmt.Printf("Ejecutando instrucción para PID %d: %s\n", pcb.PID, instr.Nombre)
 
 		// 4. Verificar tipo de instrucción y notificar
 		switch instr.Nombre {
@@ -96,10 +92,10 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			fmt.Printf("Entrando al Ioooooo")
 			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC)
 			pcb.PC++
-
+			//return
 		default:
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC)
-			pcb.PC++ // ✅ mover acá el incremento, solo para NO_OP u otra instrucción
+			pcb.PC++ // mover acá el incremento, solo para NO_OP u otra instrucción
 		}
 
 		// 5. CHECK INTERRUPT
@@ -137,7 +133,7 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 	logger.Logger.Info("Instrucción recibida", "linea", linea)
 
 	instr := utils.Decode(linea)
-	utils.Execute(instr, pcb.PID)
+	utils.Execute(instr,pcb.PID, pcb.IP, pcb.Puerto, pcb.PC )
 
 	fmt.Fprintln(w, "Instrucción procesada correctamente")
 }
@@ -170,7 +166,7 @@ func main() {
 	handshake := map[string]interface{}{
 		"modulo": "CPU",
 		"ip":     "127.0.0.1",
-		"puerto": 8004,
+		"puerto": puertoCPU,
 		"id":     idCPU,
 	}
 	jsonData, _ := json.Marshal(handshake)
