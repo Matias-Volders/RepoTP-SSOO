@@ -20,13 +20,7 @@ func main() {
 	// Iniciar logger
 	utils.InitLogger("DEBUG")
 
-	/*
-		time.Sleep(10 * time.Second) //momentaneo. estoy haciendo pruebas
-
-		go func() {
-			utils.HacerHandshakeConKernelBloqueante()
-		}()
-	*/
+	
 	// Inicializar Memoria principal
 	utils.EspacioUsuario = make([]byte, utils.GetConfig().TamanioMemoria)
 	fmt.Printf("Memoria principal inicializada con %d bytes\n", utils.GetConfig().TamanioMemoria)

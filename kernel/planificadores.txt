@@ -3,11 +3,15 @@ func PlanificadorCortoPlazo() {
 		<-CanalReady
 		fmt.Println("📥 Señal recibida en CanalReady")
 
-		switch globals.Configglobal.SchedulerAlgorithm {
-		case "FIFO":
-			go planificarFIFO()
-		case "SJF":
-			go planificarSJF()
+	switch globals.ConfigGlobal.SchedulerAlgorithm {
+	case "FIFO":
+		go planificarFIFO()
+	case "SJF":
+		go planificarSJF()
+	case "SRT":
+		go planificarSRT()
+}
+
 		default:
 			fmt.Printf("⚠️ Algoritmo de planificación desconocido: %s\n", globals.Configglobal.SchedulerAlgorithm)
 		}

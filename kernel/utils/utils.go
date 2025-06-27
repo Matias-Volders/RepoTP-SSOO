@@ -83,11 +83,7 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 	switch datos.Modulo {
 	case "Memoria":
 		globals.MemoriaListo <- struct{}{}
-		/*
-			case "CPU":
-				globals.IPCPU = datos.IP
-				globals.PuertoCPU = datos.Puerto
-		*/
+
 	case "CPU":
 		idCPU := fmt.Sprintf("CPU%d", datos.Puerto)
 		log.Printf("Guardando proceso en ProcesosEnEjecucion con clave '%s'", idCPU)
@@ -247,30 +243,76 @@ func DespacharProcesoACPU(pcb *PCB, ip string, puerto int) bool {
 
 func PlanificadorCortoPlazo() {
 	for {
-		fmt.Printf("espero un proceso")
 		<-CanalReady
-		fmt.Printf("espero cpu libre")
+		log.Printf("Señal de nuevo proceso en READY")
+
+		switch globals.ConfigGlobal.SchedulerAlgorithm {
+		case "FIFO":
+			go planificarFIFO()
+		case "SJF":
+			go planificarSJF()
+		case "SRT":
+			go planificarSRT()
+		default:
+			log.Printf("Algoritmo desconocido en config: %s", globals.ConfigGlobal.SchedulerAlgorithm)
+		}
+	}
+}
+
+func planificarFIFO() {
+	<-CPUsDisponibles
+	fmt.Println("⚙️ Ejecutando planificación FIFO")
+
+	if len(ColaReady) == 0 {
+		fmt.Println("🚫 ColaReady vacía")
+		return
+	}
+
+	proceso := ColaReady[0]
+	ColaReady = ColaReady[1:]
+
+	if proceso.EstadoActual != "READY" {
+		fmt.Printf("⚠️ Proceso PID %d no está READY, está en %s\n", proceso.PID, proceso.EstadoActual)
+		return
+	}
+
+	for id, cpu := range globals.CPUsConectadas {
+		if _, enUso := ProcesosEnEjecucion[strconv.Itoa(cpu.Puerto)]; !enUso {
+			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
+				proceso.EstadoActual = "RUNNING"
+				log.Printf("📤 Proceso PID %d despachado a %s (%s:%d)", proceso.PID, id, cpu.IP, cpu.Puerto)
+			} else {
+				ColaReady = append([]*PCB{proceso}, ColaReady...) // lo vuelve a poner al principio
+				CanalReady <- struct{}{}
+				CPUsDisponibles <- struct{}{}
+			}
+			break
+		}
+	}
+}
+
+func planificarSJF() {
+	for {
+		<-CanalReady
 		<-CPUsDisponibles
-		fmt.Printf("tengo cpu libre")
-
-		// Tomamos el primer proceso READY (ahora es puntero)
-		proceso := ColaReady[0]
-		ColaReady = ColaReady[1:]
-
-		fmt.Printf("DESPACHANDO PID %d (PC: %d) A CPU\n", proceso.PID, proceso.PC)
-
-		if proceso.EstadoActual != "READY" {
-			fmt.Printf("Proceso PID %d no está en estado READY, está en %s. Se descarta de este ciclo.\n", proceso.PID, proceso.EstadoActual)
+		if len(ColaReady) == 0 {
 			continue
 		}
+		// Elegir proceso con menor estimación
+		proceso := seleccionarSJF(ColaReady)
+		ColaReady = removerDeCola(ColaReady, proceso)
 
-		for id, cpu := range globals.CPUsConectadas {
+		if proceso.EstadoActual != "READY" {
+			continue
+		}
+		for _, cpu := range globals.CPUsConectadas {
 			if _, enUso := ProcesosEnEjecucion[strconv.Itoa(cpu.Puerto)]; !enUso {
+
 				if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
 					proceso.EstadoActual = "RUNNING"
-					log.Printf("Proceso PID %d despachado a %s (%s:%d)", proceso.PID, id, cpu.IP, cpu.Puerto)
+
+					log.Printf(" [SJF] PID %d despachado a CPU %s:%d con estimación %.2f", proceso.PID, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
 				} else {
-					// Si falla el envío, volver a READY
 					ColaReady = append([]*PCB{proceso}, ColaReady...)
 					CanalReady <- struct{}{}
 					CPUsDisponibles <- struct{}{}
@@ -278,6 +320,82 @@ func PlanificadorCortoPlazo() {
 				break
 			}
 		}
+	}
+}
+func planificarSRT() {
+	for {
+		<-CanalReady
+		// Chequeo de desalojo antes de usar CPUDisponible
+	for idCPU, procesoEnCPU := range ProcesosEnEjecucion {
+			mejorEnReady := seleccionarSJF(ColaReady)
+
+		if mejorEnReady != nil && mejorEnReady.EstimadoRafaga < procesoEnCPU.EstimadoRafaga {
+			log.Printf(" Desalojando CPU %s: PID %d por PID %d", idCPU, procesoEnCPU.PID, mejorEnReady.PID)
+				EnviarInterrupcionCPU(idCPU)
+			}
+		}
+		<-CPUsDisponibles
+	if len(ColaReady) == 0 {
+		continue
+		}
+
+		proceso := seleccionarSJF(ColaReady)
+		ColaReady = removerDeCola(ColaReady, proceso)
+	if proceso.EstadoActual != "READY" {
+		continue
+		}
+	for _, cpu := range globals.CPUsConectadas {
+
+		if _, enUso := ProcesosEnEjecucion[strconv.Itoa(cpu.Puerto)]; !enUso {
+
+			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
+					proceso.EstadoActual = "RUNNING"
+					log.Printf(" [SRT] PID %d despachado a CPU %s:%d con estimación %.2f", proceso.PID, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
+
+			} else {
+
+				ColaReady = append([]*PCB{proceso}, ColaReady...)
+				CanalReady <- struct{}{}
+				CPUsDisponibles <- struct{}{}
+				}
+				break
+			}
+		}
+	}
+}
+
+// FUNCIONES QUE USAN LOS PLANIS
+
+func seleccionarSJF(cola []*PCB) *PCB {
+	if len(cola) == 0 {
+		return nil
+	}
+	elegido := cola[0]
+	for _, p := range cola[1:] {
+		if p.EstimadoRafaga < elegido.EstimadoRafaga {
+			elegido = p
+		}
+	}
+	return elegido
+}
+func removerDeCola(cola []*PCB, objetivo *PCB) []*PCB {
+	nuevaCola := []*PCB{}
+	for _, p := range cola {
+
+		if p != objetivo {
+			nuevaCola = append(nuevaCola, p)
+		}
+	}
+	return nuevaCola
+}
+
+func EnviarInterrupcionCPU(idCPU string) {
+	url := fmt.Sprintf("http://%s/interrumpir", idCPU)
+	_, err := http.Get(url)
+	if err != nil {
+		log.Printf(" Error enviando interrupción a CPU %s: %v", idCPU, err)
+	} else {
+		log.Printf(" Interrupción enviada a CPU %s", idCPU)
 	}
 }
 
@@ -338,30 +456,6 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	/*
-			for i := range ColaBlocked {
-			if ColaBlocked[i].PID == data.PID {
-				// Copiar antes de borrar
-				proceso := ColaBlocked[i]
-
-				// Ahora sí lo podés eliminar
-				ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
-
-				// Actualizás el estado
-				proceso.EstadoActual = "READY"
-
-				// Lo mandás a ColaReady
-				ColaReady = append(ColaReady, proceso)
-
-				// Avisás que hay un proceso listo
-				CPUsDisponibles <- struct{}{}
-				CanalReady <- struct{}{}
-
-				log.Printf("Proceso PID %d desbloqueado y movido a READY", data.PID)
-				break
-			}
-		}
-	*/
 }
 
 // -----------------------------------------------------------------------------
@@ -405,30 +499,12 @@ func CargarConfig(ruta string) globals.Config {
 }
 
 /*
-func ConstruirDirecciones(cfg globals.Config) map[string]string {
-	return map[string]string{
-		"memoria": fmt.Sprintf("%s:%d", cfg.IPMemoria, cfg.PuertoMemoria),
-		"cpu":     fmt.Sprintf("%s:%d", cfg.IPCPU, cfg.PuertoCPU),
-		"io":      fmt.Sprintf("%s:%d", cfg.IPIO, cfg.PuertoIO),
-		"kernel":  fmt.Sprintf(":%d", cfg.PuertoKernel), // Si kernel solo escucha
-	}
-}
-*/
-
-// -----------------------------------------------------------------------------
-// Recibir lo que la CPU le dice cuando termina de ejecutar un proceso.
-// -----------------------------------------------------------------------------
-
-/*
 Esta función va a:
 
-Leer el PID y el motivo.
-
-Buscar el PCB correspondiente.
-
-Decidir la acción (EXIT, IO, etc.).
-
-Actualizar colas/estados/logs.
+	Leer el PID y el motivo.
+	Buscar el PCB correspondiente.
+	Decidir la acción (EXIT, IO, etc.).
+	Actualizar colas/estados/logs.
 */
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	var datos struct {

@@ -33,8 +33,8 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int) {
 		PID    int    `json:"pid"`
 		Motivo string `json:"motivo"`
 		PC     int    `json:"pc"`
-		CPU    string `json:"cpu"`    // nombre lógico o ID
-		Puerto string `json:"puerto"` // nuevo campo
+		CPU    string `json:"cpu"`
+		Puerto string `json:"puerto"`
 	}
 	datos.Motivo = motivo
 	datos.PID = pid
@@ -44,7 +44,6 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int) {
 
 	jsonData, _ := json.Marshal(datos)
 	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	//fmt.Printf("%v", jsonData)
 	fmt.Printf("datos que estamos ingresando haci el Kernel:  %v", datos)
 }
 
@@ -57,7 +56,6 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 
 	pcb := &tempPCB // puntero al PCB original
 
-	//logger
 	fmt.Printf("[CPU] Recibido PCB: PID=%d, IP=%s, Puerto=%d\n", pcb.PID, pcb.IP, pcb.Puerto)
 
 	logger.Logger.Info("Recibí proceso para ejecutar", "PID", pcb.PID, "PC", pcb.PC)
@@ -92,10 +90,9 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			fmt.Printf("Entrando al Ioooooo")
 			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC)
 			pcb.PC++
-			//return
 		default:
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC)
-			pcb.PC++ // mover acá el incremento, solo para NO_OP u otra instrucción
+			pcb.PC++
 		}
 
 		// 5. CHECK INTERRUPT
@@ -138,13 +135,12 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "Instrucción procesada correctamente")
 }
 
-// Función principal
 func main() {
 
 	//para q cargue su ip y puerto al kernel
 
 	go func() {
-		err := utils.HacerHandshakeConKernel("CPU", "127.0.0.1", 8004) // Reemplazá con tu IP y puerto si cambian
+		err := utils.HacerHandshakeConKernel("CPU", "127.0.0.1", 8004)
 		if err != nil {
 			logger.Logger.Error("No se pudo hacer handshake con el Kernel", "error", err)
 		}
@@ -159,7 +155,6 @@ func main() {
 
 	config := utils.CargarConfig("cpu/config.json")
 	puertoCPU = config.PuertoCPU
-	//utils.InitTLB(config.EntradasTLB)
 	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
 
 	// Realizar handshake con el Kernel
@@ -172,7 +167,6 @@ func main() {
 	jsonData, _ := json.Marshal(handshake)
 	http.Post("http://localhost:8001/handshake", "application/json", bytes.NewBuffer(jsonData))
 
-	// Asocia las rutas
 	http.HandleFunc("/handshake", manejarHandshake)
 	http.HandleFunc("/instruccion", manejarInstruccion)
 	http.HandleFunc("/exec", manejarExec)

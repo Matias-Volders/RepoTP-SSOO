@@ -19,17 +19,17 @@ import (
 // VARIABLES GLOBALES
 // =============================
 
-var config Config                                    // Configuracion cargada
-var swapIndex = make(map[int]int)                    // PID -> offset en el archivo swap
-var InstruccionesPorProceso = make(map[int][]string) // PID -> []instrucciones
-var EspacioUsuario []byte                            // Memoria simulada
-var PageTables = make(map[int]*TablaDePaginas)       // PID -> tabla de páginas raíz
-var metricasPorPID = make(map[int]*Metricas)         // PID -> métricas
+var config Config                                    
+var swapIndex = make(map[int]int)                    
+var InstruccionesPorProceso = make(map[int][]string) 
+var EspacioUsuario []byte                            
+var PageTables = make(map[int]*TablaDePaginas)       
+var metricasPorPID = make(map[int]*Metricas)         
 // =============================
 // ESTRUCTURAS
 // =============================
 
-// Config representa la configuración leída desde config.json
+
 type Config struct {
 	PortMemory     int    `json:"puerto_memoria"`
 	IPMemory       string `json:"ip_memoria"`
@@ -47,7 +47,7 @@ type Config struct {
 	PuertoKernel   int    `json:"puerto_kernel"`
 }
 
-// Entrada en una tabla de paginas
+
 type EntradaPagina struct {
 	Frame    int
 	Presente bool

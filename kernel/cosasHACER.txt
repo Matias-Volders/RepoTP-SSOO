@@ -1,4 +1,43 @@
-
 PASAR EL ALGORITMO DE PLANIN POR PARAMETRO
 
 cuando identificas la instruccion, mandas a que se ejecute la iO, previamente chequeando que tengas instancias de esa IO, en caso de que no tenga libres, se bloquea. Si tiene, ingresa
+
+sacar todos los time.sleep
+
+
+
+func main() {
+	
+    config := utils.LeerConfig("kernel/configs/configSJF.json")
+
+    /* Leer config normal
+	rutaConfig := "kernel/config.json"
+	config := utils.CargarConfig(rutaConfig)
+	globals.ConfigGlobal = config
+	*/
+	// Leer argumentos
+	if len(os.Args) > 1 {
+		for i := 1; i < len(os.Args); i++ {
+			arg := os.Args[i]
+			if strings.HasPrefix(arg, "--algoritmo=") {
+				val := strings.TrimPrefix(arg, "--algoritmo=")
+				globals.ConfigGlobal.SchedulerAlgorithm = val
+				fmt.Printf("✅ Algoritmo elegido por parámetro: %s\n", val)
+			}
+		}
+	}
+	switch globals.ConfigGlobal.SchedulerAlgorithm {
+	case "FIFO":
+		rutaConfig := "kernel/configs/configFIFO.json"
+		config := utils.CargarConfig(rutaConfig)
+		globals.ConfigGlobal = config
+	case "SJF":
+		rutaConfig := "kernel/configs/configSJF.json"
+		config := utils.CargarConfig(rutaConfig)
+		globals.ConfigGlobal = config
+	case "SRT":
+		rutaConfig := "kernel/configs/configSRT.json"
+		config := utils.CargarConfig(rutaConfig)
+		globals.ConfigGlobal = config
+	}
+	log.Printf("Algoritmo FINAL elegido: %s", globals.ConfigGlobal.SchedulerAlgorithm)

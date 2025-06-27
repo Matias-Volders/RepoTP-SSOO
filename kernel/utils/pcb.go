@@ -6,8 +6,8 @@ type PCB struct {
 	PID            int
 	PC             int
 	EstadoActual   string
-	TiempoUsado    float64 // Tiempo acumulado o usado (para el ck2 no sirve pero para el 3 puede ser util)
-	EstimadoRafaga float64 `json:"estimado_rafaga"` // nuevo campo para SJF
+	TiempoUsado    float64 
+	EstimadoRafaga float64 `json:"estimado_rafaga"`
 	IP             string
 	Puerto         int
 }
