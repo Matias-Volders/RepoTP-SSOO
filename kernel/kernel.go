@@ -6,54 +6,81 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
+	"github.com/sisoputnfrba/tp-golang/kernel/globals"
 	"github.com/sisoputnfrba/tp-golang/kernel/utils"
 )
 
 func main() {
-	// Leer archivo de configuración
-	config := utils.LeerConfig("kernel/configs/configFIFO.json")
+	// 1️⃣ DEFAULT config general (sin argumento)
+	rutaConfig := "kernel/config.json"
 
-	// Inicializar logger
-	InitLogger(config.LogLevel)
+	// 2️⃣ Chequeo argumento --algoritmo
+	if len(os.Args) > 1 {
+		for i := 1; i < len(os.Args); i++ {
+			arg := os.Args[i]
+			if strings.HasPrefix(arg, "--algoritmo=") {
+				val := strings.TrimPrefix(arg, "--algoritmo=")
+				val = strings.TrimSpace(strings.ToUpper(val))
+				rutaConfig = fmt.Sprintf("kernel/configs/config%s.json", val)
+				fmt.Printf("✅ Usando archivo de configuración específico: %s\n", rutaConfig)
+			}
+		}
+	} else {
+		fmt.Println("⚠️ No se pasó --algoritmo. Usando kernel/config.json por defecto.")
+	}
+
+	// 3️⃣ Cargar la config elegida
+	config := utils.CargarConfig(rutaConfig)
+	globals.ConfigGlobal = config
+
+	// 4️⃣ Mostrar datos clave de la config cargada
+	log.Printf("✅ Configuración cargada:")
+	log.Printf("  - Algoritmo elegido: %s", globals.ConfigGlobal.SchedulerAlgorithm)
+	log.Printf("  - IP Memoria: %s", globals.ConfigGlobal.IPMemoria)
+	log.Printf("  - Puerto Memoria: %d", globals.ConfigGlobal.PuertoMemoria)
+
+	// 5️⃣ Inicializar logger
+	InitLogger(globals.ConfigGlobal.LogLevel)
 	Logger.Info("Kernel iniciado correctamente")
 
-	utils.HacerHandshake("Memoria", config.IPMemoria, config.PuertoMemoria)
+	// 6️⃣ Hacer Handshake con Memoria
+	utils.HacerHandshake("Memoria", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
-	// Inicializar canales
+	// 7️⃣ Inicializar canales
 	utils.CPUsDisponibles = make(chan struct{}, 100)
 	utils.CPUsDisponibles <- struct{}{}
 
-	// Registrar rutas (endpoints)
+	// 8️⃣ Registrar endpoints
 	http.HandleFunc("/handshake", utils.ManejarHandshake)
 	http.HandleFunc("/iniciar_proceso", utils.IniciarProcesoHandler)
 	http.HandleFunc("/io_finalizado", utils.IoFinalizadoHandler)
 	http.HandleFunc("/cpu_finalizo", utils.ProcesoDesdeCPUHandler)
 	http.HandleFunc("/interrumpir", utils.ManejarInterrupcion)
 
+	// 9️⃣ Levantar servidor HTTP
 	go func() {
-		Logger.Info("Kernel escuchando en puerto 8001")
-		err := http.ListenAndServe(fmt.Sprintf(":%d", config.PuertoKernel), nil)
+		Logger.Info(fmt.Sprintf("Kernel escuchando en puerto %d", globals.ConfigGlobal.PuertoKernel))
+		err := http.ListenAndServe(fmt.Sprintf(":%d", globals.ConfigGlobal.PuertoKernel), nil)
 		if err != nil {
-			Logger.Error("No se pudo iniciar el servidor HTTP", "error", err)
+			Logger.Error("❌ No se pudo iniciar el servidor HTTP", "error", err)
 			log.Fatal("No se pudo iniciar el servidor HTTP:", err)
 		}
 	}()
 
+	// 🔟 Crear Proceso Inicial
 	Logger.Info("Memoria conectada. Creando proceso inicial...")
 	utils.CrearProcesoInicial(os.Args)
 
 	fmt.Println("Presioná ENTER para iniciar el Planificador de Largo Plazo...")
 	bufio.NewReader(os.Stdin).ReadString('\n')
 
-	// Iniciar planificadores
+	// 🔥 Iniciar planificadores
 	Logger.Info("Iniciando planificadores")
-	// Crear el proceso inicial
-
 	go utils.PlanificadorLargoPlazo()
-
 	go utils.PlanificadorCortoPlazo()
 
-	// Evitar que el main termine
+	// ✅ Mantener main vivo
 	select {}
 }

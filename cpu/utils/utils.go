@@ -37,7 +37,19 @@ func Execute(instr Instruccion, pid int, ip string, puerto int, pc int) {
 	switch instr.Nombre {
 	case "NO_OP":
 		logger.Debugf("Ejecutando NO_OP")
-		time.Sleep(1 * time.Second)
+		data := map[string]interface{}{
+			"pid":    pid,
+			"ip":     ip,
+			"puerto": puerto,
+			"pc":     pc,
+			"motivo": "NOOP",
+		}
+
+		enviarAlKernel(data)
+
+		time.Sleep(5 * time.Second)
+		//fmt.Println("Esto es BRASIL ", data)
+		return
 
 	case "I/O", "IO":
 		if len(instr.Operandos) == 0 {

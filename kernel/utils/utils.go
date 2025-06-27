@@ -278,6 +278,7 @@ func planificarFIFO() {
 
 	for id, cpu := range globals.CPUsConectadas {
 		if _, enUso := ProcesosEnEjecucion[strconv.Itoa(cpu.Puerto)]; !enUso {
+			fmt.Println("en uso ", enUso)
 			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
 				proceso.EstadoActual = "RUNNING"
 				log.Printf("📤 Proceso PID %d despachado a %s (%s:%d)", proceso.PID, id, cpu.IP, cpu.Puerto)

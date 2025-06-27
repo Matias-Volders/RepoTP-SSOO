@@ -77,22 +77,26 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		logger.Logger.Info("Instrucción obtenida", "Nombre", instr.Nombre, "Operandos", instr.Operandos)
 
 		// 3. Execute
-		utils.Execute(instr, pcb.PID, pcb.IP, pcb.Puerto, pcb.PC )
+		utils.Execute(instr, pcb.PID, pcb.IP, pcb.Puerto, pcb.PC)
 		fmt.Printf("Ejecutando instrucción para PID %d: %s\n", pcb.PID, instr.Nombre)
 
 		// 4. Verificar tipo de instrucción y notificar
 		switch instr.Nombre {
 		case "EXIT":
-			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC)
+			//notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC)
 			return
 
 		case "I/O", "IO":
 			fmt.Printf("Entrando al Ioooooo")
+			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC)
+			//return
+		case "NOOP", "NO_OP":
 			pcb.PC++
-		default:
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC)
-			pcb.PC++
+			return
+		default:
+			fmt.Println("no se conoce la instruccion")
 		}
 
 		// 5. CHECK INTERRUPT
@@ -130,7 +134,7 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 	logger.Logger.Info("Instrucción recibida", "linea", linea)
 
 	instr := utils.Decode(linea)
-	utils.Execute(instr,pcb.PID, pcb.IP, pcb.Puerto, pcb.PC )
+	utils.Execute(instr, pcb.PID, pcb.IP, pcb.Puerto, pcb.PC)
 
 	fmt.Fprintln(w, "Instrucción procesada correctamente")
 }
