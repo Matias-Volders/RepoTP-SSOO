@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/sisoputnfrba/tp-golang/memoria/utils"
 )
@@ -17,6 +18,11 @@ func main() {
 
 	// Iniciar logger
 	utils.InitLogger("DEBUG")
+	file, err := os.Create(utils.GetConfig().SwapfilePath)
+	if err != nil {
+		log.Fatalf("No se pudo crear el swapfile: %v", err)
+	}
+	file.Close()
 
 	// Inicializar Memoria principal
 	utils.EspacioUsuario = make([]byte, utils.GetConfig().TamanioMemoria)
@@ -36,6 +42,7 @@ func main() {
 	http.HandleFunc("/restaurar", utils.HandlerRestaurar)
 	http.HandleFunc("/dump", utils.HandlerDump)
 	http.HandleFunc("/traducir", utils.HandlerTraducir)
+	http.HandleFunc("/des_suspender", utils.HandlerDesSuspender)
 
 	// Iniciar servidor HTTP
 	fmt.Println("Memoria escuchando en puerto 8002...")

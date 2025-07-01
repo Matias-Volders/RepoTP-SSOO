@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -25,6 +26,7 @@ var InstruccionesPorProceso = make(map[int][]string)
 var EspacioUsuario []byte
 var PageTables = make(map[int]*TablaDePaginas)
 var metricasPorPID = make(map[int]*Metricas)
+var processMemoryMap = make(map[int]*ProcesoMemoria)
 
 // =============================
 // ESTRUCTURAS
@@ -74,6 +76,14 @@ type ProcesoParaMemoria struct {
 	PID     int    `json:"pid"`
 	Tamanio int    `json:"tamanio"`
 	Archivo string `json:"archivo"`
+}
+type ProcesoMemoria struct {
+	PID           int
+	TablasPaginas *TablaDePaginas
+	MemoryMap     []byte
+	SwapMap       map[int]int
+	Metricas      Metricas
+	Estado        string
 }
 
 // Estructura para manejar solicitudes de lectura de memoria
@@ -125,6 +135,8 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	InstruccionesPorProceso[req.PID] = instrucciones
 
 	log.Printf("Instrucciones cargadas para PID %d: %v", req.PID, instrucciones)
+	tabla := crearTablasParaProceso(req.PID, req.Tamano/config.PageSize)
+	PageTables[req.PID] = tabla
 
 	// Confirmación al Kernel
 	w.Header().Set("Content-Type", "application/json")
@@ -160,7 +172,7 @@ func HandlerLectura(w http.ResponseWriter, r *http.Request) {
 	if m, ok := metricasPorPID[pedido.PID]; ok {
 		m.Lecturas++
 	}
-
+	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
 	// Log obligatorio
 	Logger.Info("Lectura en espacio de usuario",
 		slog.Int("PID", pedido.PID),
@@ -197,7 +209,11 @@ func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	copy(EspacioUsuario[direccionFisica:direccionFisica+req.Tamanio], []byte(req.Contenido))
+	contenido := []byte(req.Contenido)
+	if len(contenido) > req.Tamanio {
+		contenido = contenido[:req.Tamanio]
+	}
+	copy(EspacioUsuario[direccionFisica:direccionFisica+req.Tamanio], contenido)
 
 	metricasPorPID[req.PID].Escrituras++
 	Logger.Info("Escritura en espacio de usuario",
@@ -287,6 +303,25 @@ func HandlerSuspender(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Write([]byte("OK"))
 }
+func HandlerDesSuspender(w http.ResponseWriter, r *http.Request) {
+	var data struct {
+		PID     int `json:"pid"`
+		Paginas int `json:"paginas"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+
+	err := RestaurarProceso(data.PID, data.Paginas)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Error al restaurar: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	fmt.Fprintf(w, "Proceso %d restaurado correctamente", data.PID)
+}
 
 // Handler para /restaurar
 func HandlerRestaurar(w http.ResponseWriter, r *http.Request) {
@@ -307,12 +342,29 @@ func HandlerRestaurar(w http.ResponseWriter, r *http.Request) {
 
 // Handler para /dump
 func HandlerDump(w http.ResponseWriter, r *http.Request) {
-	err := GenerarMemoryDump()
+	path := config.DumpPath
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		os.MkdirAll(path, 0755)
+	}
+
+	filePath := filepath.Join(path, fmt.Sprintf("memdump_%d.dmp", time.Now().Unix()))
+	file, err := os.Create(filePath)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "Error creando dump", http.StatusInternalServerError)
 		return
 	}
-	w.Write([]byte("Memory Dump generado correctamente"))
+	defer file.Close()
+
+	for pid, proc := range processMemoryMap {
+		file.WriteString(fmt.Sprintf("PID: %d - Estado: %s\n", pid, proc.Estado))
+		for i, b := range proc.MemoryMap {
+			file.WriteString(fmt.Sprintf("  Dirección %d: %d\n", i, b))
+		}
+		file.WriteString("\n")
+	}
+
+	Logger.Info("Memory dump generado", slog.String("path", filePath))
+	fmt.Fprintln(w, "Dump generado:", filePath)
 }
 
 // =============================
@@ -363,6 +415,11 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 		if sub == nil {
 			return -1, fmt.Errorf("subtabla faltante en nivel %d para índice %d", i, indices[i])
 		}
+		Logger.Info("Acceso a tabla de páginas",
+			slog.Int("PID", pid),
+			slog.Int("Nivel", i),
+			slog.Int("Entrada", indices[i]),
+		)
 		tabla = sub
 	}
 
@@ -465,6 +522,40 @@ func recolectarFrames(tabla *TablaDePaginas) []int {
 
 	return frames
 }
+func EscribirEnSwap(pid int, pagina int, datos []byte) {
+	file, err := os.OpenFile(config.SwapfilePath, os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		Logger.Error("Error al abrir swap", slog.String("error", err.Error()))
+		return
+	}
+	defer file.Close()
+
+	time.Sleep(time.Duration(config.SwapDelay) * time.Millisecond)
+
+	_, _ = file.Write(datos)
+
+	Logger.Info("SWAP escritura",
+		slog.Int("PID", pid),
+		slog.Int("Página", pagina),
+		slog.Int("Tamaño", len(datos)),
+	)
+}
+func LeerDeSwap(pid int, offset int) []byte {
+	file, err := os.Open(config.SwapfilePath)
+	if err != nil {
+		Logger.Error("Error al leer swap", slog.String("error", err.Error()))
+		return []byte{}
+	}
+	defer file.Close()
+
+	time.Sleep(time.Duration(config.SwapDelay) * time.Millisecond)
+
+	buffer := make([]byte, config.PageSize)
+	_, _ = file.ReadAt(buffer, int64(offset))
+
+	Logger.Info("SWAP lectura", slog.Int("PID", pid), slog.Int("Offset", offset))
+	return buffer
+}
 
 // Guarda el contenido del proceso en el archivo swap
 func SuspenderProceso(pid int) error {
@@ -485,11 +576,25 @@ func SuspenderProceso(pid int) error {
 	frames := recolectarFrames(tabla)
 
 	// Copiar el contenido de cada marco al archivo swap
+	// Copiar el contenido de cada marco al archivo swap
 	for _, frame := range frames {
 		ini := frame * config.PageSize
 		fin := ini + config.PageSize
 		file.Seek(int64(offset), 0)
-		file.Write(EspacioUsuario[ini:fin])
+
+		time.Sleep(time.Duration(config.SwapDelay) * time.Millisecond)
+
+		_, err := file.Write(EspacioUsuario[ini:fin])
+		if err != nil {
+			return fmt.Errorf("error al escribir en swap: %v", err)
+		}
+
+		Logger.Info("SWAP escritura",
+			slog.Int("PID", pid),
+			slog.Int("Frame", frame),
+			slog.Int("Tamaño", config.PageSize),
+		)
+
 		offset += config.PageSize
 	}
 
@@ -526,10 +631,24 @@ func RestaurarProceso(pid int, cantPaginas int) error {
 	for i, frame := range frames {
 		dest := frame * config.PageSize
 		buffer := make([]byte, config.PageSize)
+
 		file.Seek(int64(offset+i*config.PageSize), 0)
-		file.Read(buffer)
+		time.Sleep(time.Duration(config.SwapDelay) * time.Millisecond)
+
+		_, err := file.Read(buffer)
+		if err != nil {
+			return fmt.Errorf("error al leer de swap: %v", err)
+		}
+
 		copy(EspacioUsuario[dest:dest+config.PageSize], buffer)
+
+		Logger.Info("SWAP lectura",
+			slog.Int("PID", pid),
+			slog.Int("Frame", frame),
+			slog.Int("Tamaño", config.PageSize),
+		)
 	}
+
 	if _, ok := metricasPorPID[pid]; !ok {
 		metricasPorPID[pid] = &Metricas{}
 	}
