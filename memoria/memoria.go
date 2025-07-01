@@ -17,7 +17,7 @@ func main() {
 	}
 
 	// Iniciar logger
-	utils.InitLogger("DEBUG")
+	utils.InitLogger(utils.GetConfig().LogLevel)
 	file, err := os.Create(utils.GetConfig().SwapfilePath)
 	if err != nil {
 		log.Fatalf("No se pudo crear el swapfile: %v", err)
@@ -34,7 +34,7 @@ func main() {
 	http.HandleFunc("/init", utils.HandlerInit)
 	http.HandleFunc("/fetch", utils.HandlerFetch)
 	http.HandleFunc("/handshake", utils.HandlerHandshake)
-	//http.HandleFunc("/hay_memoria", utils.HandlerHayMemoria)
+	http.HandleFunc("/hay_memoria", utils.HandlerHayMemoria)
 	http.HandleFunc("/lectura", utils.HandlerLectura)
 	http.HandleFunc("/escritura", utils.HandlerEscritura)
 	http.HandleFunc("/finalizar", utils.HandlerFinalizar)

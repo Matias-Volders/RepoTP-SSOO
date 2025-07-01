@@ -11,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -122,6 +121,7 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("🔧 Proceso recibido - PID: %d, Tamaño: %d, Archivo: %s", req.PID, req.Tamano, req.Archivo)
+	Logger.Info(fmt.Sprintf("## PID: %d - Proceso Creado - Tamaño: %d", req.PID, req.Tamano))
 
 	// Leer el archivo de instrucciones
 	datos, err := os.ReadFile(req.Archivo)
@@ -135,8 +135,20 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	InstruccionesPorProceso[req.PID] = instrucciones
 
 	log.Printf("Instrucciones cargadas para PID %d: %v", req.PID, instrucciones)
+
 	tabla := crearTablasParaProceso(req.PID, req.Tamano/config.PageSize)
 	PageTables[req.PID] = tabla
+	metricasPorPID[req.PID] = &Metricas{}
+
+	// Inicializar estructura de proceso en memoria
+	processMemoryMap[req.PID] = &ProcesoMemoria{
+		PID:           req.PID,
+		TablasPaginas: tabla,
+		MemoryMap:     make([]byte, req.Tamano), // reservamos espacio
+		SwapMap:       make(map[int]int),
+		Metricas:      Metricas{},
+		Estado:        "activo",
+	}
 
 	// Confirmación al Kernel
 	w.Header().Set("Content-Type", "application/json")
@@ -166,34 +178,42 @@ func HandlerLectura(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if direccionFisica < 0 || direccionFisica >= len(EspacioUsuario) {
+		http.Error(w, "Dirección fuera de rango", http.StatusBadRequest)
+		return
+	}
+
 	valor := EspacioUsuario[direccionFisica]
 
 	// Métricas
 	if m, ok := metricasPorPID[pedido.PID]; ok {
 		m.Lecturas++
 	}
-	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
-	// Log obligatorio
-	Logger.Info("Lectura en espacio de usuario",
-		slog.Int("PID", pedido.PID),
-		slog.Int("Direccion Fisica", direccionFisica),
-		slog.Int("Tamaño", 1),
-	)
 
-	fmt.Fprintf(w, "Valor leído en dirección %d: %v", direccionFisica, valor)
+	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
+
+	// Log obligatorio
+	Logger.Info(fmt.Sprintf("## PID: %d - Lectura - Dir. Física: %d - Tamaño: 1", pedido.PID, direccionFisica))
+
+	// Respuesta clara
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"direccion_fisica": direccionFisica,
+		"valor":            valor,
+	})
 }
 
 // Handler para /escritura
 func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
 	type Request struct {
 		PID       int    `json:"pid"`
-		Direccion int    `json:"direccion"` // Lógica
+		Direccion int    `json:"direccion"` // lógica
 		Tamanio   int    `json:"tamanio"`
-		Contenido string `json:"contenido"` // cadena simple
+		Contenido string `json:"contenido"`
 	}
+
 	var req Request
-	err := json.NewDecoder(r.Body).Decode(&req)
-	if err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Formato inválido", http.StatusBadRequest)
 		return
 	}
@@ -204,7 +224,7 @@ func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if direccionFisica+req.Tamanio > len(EspacioUsuario) {
+	if direccionFisica < 0 || direccionFisica+req.Tamanio > len(EspacioUsuario) {
 		http.Error(w, "Overflow de memoria", http.StatusBadRequest)
 		return
 	}
@@ -213,16 +233,21 @@ func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
 	if len(contenido) > req.Tamanio {
 		contenido = contenido[:req.Tamanio]
 	}
+
 	copy(EspacioUsuario[direccionFisica:direccionFisica+req.Tamanio], contenido)
 
-	metricasPorPID[req.PID].Escrituras++
-	Logger.Info("Escritura en espacio de usuario",
-		slog.Int("PID", req.PID),
-		slog.Int("Direccion Fisica", direccionFisica),
-		slog.Int("Tamaño", req.Tamanio),
-	)
+	if m, ok := metricasPorPID[req.PID]; ok {
+		m.Escrituras++
+	}
 
-	w.Write([]byte("OK"))
+	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
+
+	Logger.Info(fmt.Sprintf("## PID: %d - Escritura - Dir. Física: %d - Tamaño: %d", req.PID, direccionFisica, req.Tamanio))
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{
+		"resultado": "OK",
+	})
 }
 
 // Handler para /fetch
@@ -244,6 +269,7 @@ func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	instruccion := instrucciones[req.PC]
+	Logger.Info(fmt.Sprintf("## PID: %d - Obtener instrucción: %d - Instrucción: %s", req.PID, req.PC, instruccion))
 
 	// Respuesta clara y estándar
 	w.Header().Set("Content-Type", "application/json")
@@ -269,19 +295,15 @@ func HandlerFinalizar(w http.ResponseWriter, r *http.Request) {
 
 	// Log de métricas antes de eliminar
 	if m, ok := metricasPorPID[req.PID]; ok {
-		Logger.Info("Proceso finalizado",
-			slog.Int("PID", req.PID),
-		)
-		Logger.Info("Métricas del proceso finalizado",
-			slog.Int("PID", req.PID),
-			slog.Int("AccesosTP", m.AccesosTP),
-			slog.Int("Instrucciones", m.Instrucciones),
-			slog.Int("SwapIn", m.SwapIn),
-			slog.Int("SwapOut", m.SwapOut),
-			slog.Int("Lecturas", m.Lecturas),
-			slog.Int("Escrituras", m.Escrituras),
-		)
-
+		Logger.Info(fmt.Sprintf("## PID: %d - Proceso Destruido - Métricas - Acc.T.Pag: %d; Inst.Sol.: %d; SWAP: %d; Mem.Prin.: %d; Lec.Mem.: %d; Esc.Mem.: %d",
+			req.PID,
+			m.AccesosTP,
+			m.Instrucciones,
+			m.SwapOut,
+			m.SwapIn,
+			m.Lecturas,
+			m.Escrituras,
+		))
 		delete(metricasPorPID, req.PID)
 	} else {
 		Logger.Warn("Proceso finalizado sin métricas registradas",
@@ -342,29 +364,15 @@ func HandlerRestaurar(w http.ResponseWriter, r *http.Request) {
 
 // Handler para /dump
 func HandlerDump(w http.ResponseWriter, r *http.Request) {
-	path := config.DumpPath
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		os.MkdirAll(path, 0755)
-	}
-
-	filePath := filepath.Join(path, fmt.Sprintf("memdump_%d.dmp", time.Now().Unix()))
-	file, err := os.Create(filePath)
+	err := GenerarMemoryDump()
 	if err != nil {
-		http.Error(w, "Error creando dump", http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("Error al generar memory dump: %v", err), http.StatusInternalServerError)
 		return
 	}
-	defer file.Close()
-
-	for pid, proc := range processMemoryMap {
-		file.WriteString(fmt.Sprintf("PID: %d - Estado: %s\n", pid, proc.Estado))
-		for i, b := range proc.MemoryMap {
-			file.WriteString(fmt.Sprintf("  Dirección %d: %d\n", i, b))
-		}
-		file.WriteString("\n")
-	}
-
-	Logger.Info("Memory dump generado", slog.String("path", filePath))
-	fmt.Fprintln(w, "Dump generado:", filePath)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{
+		"resultado": "Memory dump generado correctamente",
+	})
 }
 
 // =============================
@@ -415,22 +423,73 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 		if sub == nil {
 			return -1, fmt.Errorf("subtabla faltante en nivel %d para índice %d", i, indices[i])
 		}
-		Logger.Info("Acceso a tabla de páginas",
-			slog.Int("PID", pid),
-			slog.Int("Nivel", i),
-			slog.Int("Entrada", indices[i]),
-		)
+		Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d", pid, i, indices[i]))
 		tabla = sub
 	}
+	Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d",
+		pid, numLevels-1, indices[numLevels-1]))
 
 	entradaFinal := tabla.Entradas[indices[numLevels-1]]
-	if entradaFinal == nil || !entradaFinal.Presente {
-		return -1, fmt.Errorf("entrada de página no presente")
+	frameLibre := buscarFrameLibre()
+	if frameLibre == -1 {
+		// No hay marcos libres → hacer SWAP OUT
+		pidVictima, paginaVictima, entradaVictima := encontrarPaginaParaSwapping()
+		if entradaVictima == nil {
+			return -1, fmt.Errorf("no se encontró página para swap out")
+		}
+
+		marcoReemplazado := entradaVictima.Frame
+
+		// Guardar contenido simulado
+		for i := 0; i < config.PageSize; i++ {
+			EspacioUsuario[marcoReemplazado*config.PageSize+i] = 0 // Simula escritura a disco
+		}
+
+		entradaVictima.Presente = false
+
+		metricasPorPID[pidVictima].SwapOut++
+		Logger.Info(fmt.Sprintf("## PID: %d - SWAP OUT - Página: %d - Marco: %d", pidVictima, paginaVictima, marcoReemplazado))
+
+		frameLibre = marcoReemplazado
+	}
+
+	if !entradaFinal.Presente {
+		// Simular SWAP IN
+		frameLibre := buscarFrameLibre()
+		if frameLibre == -1 {
+			return -1, fmt.Errorf("no hay marcos libres")
+		}
+
+		// Cargar en memoria (simulado)
+		for i := 0; i < config.PageSize; i++ {
+			EspacioUsuario[frameLibre*config.PageSize+i] = 0 // Simula carga desde disco
+		}
+
+		entradaFinal.Presente = true
+		entradaFinal.Frame = frameLibre
+		metricasPorPID[pid].SwapIn++
+
+		Logger.Info(fmt.Sprintf("## PID: %d - SWAP IN - Página: %d - Marco: %d", pid, indices[numLevels-1], frameLibre))
 	}
 
 	numeroMarco := entradaFinal.Frame
-	direccionFisica := numeroMarco*pageSize + desplazamiento
+	direccionFisica := numeroMarco*config.PageSize + desplazamiento
 	return direccionFisica, nil
+}
+func encontrarPaginaParaSwapping() (int, int, *EntradaPagina) {
+	for pid, tabla := range PageTables {
+		nivelFinal := tabla
+		// Ir al último nivel
+		for nivelFinal.SubTablas != nil && len(nivelFinal.SubTablas) > 0 {
+			nivelFinal = nivelFinal.SubTablas[0] // simplificado: primera subtabla
+		}
+		for i, entrada := range nivelFinal.Entradas {
+			if entrada != nil && entrada.Presente {
+				return pid, i, entrada
+			}
+		}
+	}
+	return -1, -1, nil
 }
 
 // Crea tablas de páginas de varios niveles
@@ -780,7 +839,6 @@ func obtenerMarcoDePagina(tabla *TablaDePaginas, numPagina int) (int, error) {
 	return entradaFinal.Frame, nil
 }
 
-/*
 // Handler que expone si hay memoria disponible
 type respuestaDisponibilidad struct {
 	Disponible bool `json:"disponible"`
@@ -795,4 +853,3 @@ func HandlerHayMemoria(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
 }
-*/
