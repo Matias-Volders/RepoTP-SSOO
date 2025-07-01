@@ -19,16 +19,16 @@ import (
 // VARIABLES GLOBALES
 // =============================
 
-var config Config                                    
-var swapIndex = make(map[int]int)                    
-var InstruccionesPorProceso = make(map[int][]string) 
-var EspacioUsuario []byte                            
-var PageTables = make(map[int]*TablaDePaginas)       
-var metricasPorPID = make(map[int]*Metricas)         
+var config Config
+var swapIndex = make(map[int]int)
+var InstruccionesPorProceso = make(map[int][]string)
+var EspacioUsuario []byte
+var PageTables = make(map[int]*TablaDePaginas)
+var metricasPorPID = make(map[int]*Metricas)
+
 // =============================
 // ESTRUCTURAS
 // =============================
-
 
 type Config struct {
 	PortMemory     int    `json:"puerto_memoria"`
@@ -46,7 +46,6 @@ type Config struct {
 	IPKernel       string `json:"ip_kernel"`
 	PuertoKernel   int    `json:"puerto_kernel"`
 }
-
 
 type EntradaPagina struct {
 	Frame    int
@@ -93,36 +92,6 @@ type FetchRequest struct {
 // HANDLERS HTTP
 // =============================
 
-// Handler para /init
-/*
-func HandlerInit(w http.ResponseWriter, r *http.Request) {
-	type Request struct {
-		PID    int `json:"pid"`
-		Tamano int `json:"tamano"` // en bytes
-	}
-	var req Request
-	json.NewDecoder(r.Body).Decode(&req)
-
-	cantPaginas := (req.Tamano + config.PageSize - 1) / config.PageSize
-	framesDisponibles := contarFramesLibres()
-	if cantPaginas > framesDisponibles {
-		http.Error(w, "NO HAY ESPACIO", http.StatusConflict)
-		return
-	}
-
-	root := crearTablasParaProceso(req.PID, cantPaginas)
-	PageTables[req.PID] = root
-	metricasPorPID[req.PID] = &Metricas{}
-
-	Logger.Info("Proceso creado",
-		slog.Int("PID", req.PID),
-		slog.Int("Tamaño", req.Tamano),
-	)
-
-	w.Write([]byte("OK"))
-}
-*/
-
 func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	type Request struct {
 		PID     int    `json:"pid"`
@@ -157,10 +126,6 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Instrucciones cargadas para PID %d: %v", req.PID, instrucciones)
 
-	// (Opcional) Verificación de espacio
-	// cantPaginas := (req.Tamano + config.PageSize - 1) / config.PageSize
-	// ... (acá iría lo tuyo de crear estructuras de memoria, si aplica)
-
 	// Confirmación al Kernel
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
@@ -168,42 +133,6 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-/*
-func HandlerInit(w http.ResponseWriter, r *http.Request) {
-	type Request struct {
-		PID     int    `json:"pid"`
-		Tamano  int    `json:"tamanio"`
-		Archivo string `json:"archivo"` // 👈 asegurate de mandarlo desde el Kernel
-	}
-	var req Request
-
-	body, _ := io.ReadAll(r.Body)
-	log.Println("📨 Body recibido en /init:", string(body))
-	r.Body = io.NopCloser(bytes.NewBuffer(body))
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "JSON inválido", http.StatusBadRequest)
-		log.Printf("❌ Error al parsear JSON: %v", err)
-		return
-	}
-
-	log.Printf("🔧 Proceso recibido - PID: %d, Tamaño: %d", req.PID, req.Tamano)
-
-	// ⬇️ LEER INSTRUCCIONES DEL ARCHIVO
-	datos, err := os.ReadFile(req.Archivo)
-	if err != nil {
-		http.Error(w, "Error leyendo pseudocódigo", http.StatusInternalServerError)
-		log.Printf("❌ No se pudo leer %s: %v", req.Archivo, err)
-		return
-	}
-
-	instrucciones := strings.Split(string(datos), "\n")
-	InstruccionesPorProceso[req.PID] = instrucciones
-	log.Printf("📄 Instrucciones cargadas para PID %d: %v", req.PID, instrucciones)
-
-	// ... seguí con la creación de tablas y demás
-}
-*/
 // Handler para /handshake
 func HandlerHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 	fmt.Fprintln(respuesta, "Hola, soy la Memoria")
@@ -733,42 +662,18 @@ func obtenerMarcoDePagina(tabla *TablaDePaginas, numPagina int) (int, error) {
 }
 
 /*
-	func HacerHandshakeConKernelBloqueante() {
-		type intento struct{}
-		reintentar := make(chan intento, 1)
-		reintentar <- intento{} // Primer intento
+// Handler que expone si hay memoria disponible
+type respuestaDisponibilidad struct {
+	Disponible bool `json:"disponible"`
+}
 
-		for range reintentar {
-			datos := map[string]interface{}{
-				"modulo": "Memoria",
-				"ip":     config.IPMemory,
-				"puerto": config.PortMemory,
-			}
+func HandlerHayMemoria(w http.ResponseWriter, r *http.Request) {
+	// Vamos a considerar que hay memoria disponible si hay al menos 1 frame libre
+	framesLibres := contarFramesLibres()
+	disponible := framesLibres > 0
 
-			jsonData, err := json.Marshal(datos)
-			if err != nil {
-				log.Printf("❌ Error serializando handshake: %v", err)
-				return
-			}
-
-			url := fmt.Sprintf("http://%s:%d/handshake", config.IPKernel, config.PuertoKernel)
-			resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-			if err != nil {
-				log.Println("Kernel no disponible aún, esperando próximo intento...")
-				go func() { reintentar <- intento{} }()
-				continue
-			}
-			defer resp.Body.Close()
-
-			if resp.StatusCode != http.StatusOK {
-				log.Printf("Respuesta no esperada del Kernel: %d", resp.StatusCode)
-				go func() { reintentar <- intento{} }()
-				continue
-			}
-
-			log.Println("Handshake enviado al Kernel correctamente")
-			return
-		}
-	}
-
+	resp := respuestaDisponibilidad{Disponible: disponible}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
 */

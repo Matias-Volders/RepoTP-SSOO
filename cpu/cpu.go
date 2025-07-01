@@ -83,7 +83,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		// 4. Verificar tipo de instrucción y notificar
 		switch instr.Nombre {
 		case "EXIT":
-			//notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC)
+			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC)
 			return
 
 		case "I/O", "IO":
@@ -94,7 +94,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		case "NOOP", "NO_OP":
 			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC)
-			return
+			//return
 		default:
 			fmt.Println("no se conoce la instruccion")
 		}

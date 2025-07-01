@@ -5,8 +5,6 @@ import (
 	"log"
 	"net/http"
 
-	//"time"
-
 	"github.com/sisoputnfrba/tp-golang/memoria/utils"
 )
 
@@ -20,7 +18,6 @@ func main() {
 	// Iniciar logger
 	utils.InitLogger("DEBUG")
 
-	
 	// Inicializar Memoria principal
 	utils.EspacioUsuario = make([]byte, utils.GetConfig().TamanioMemoria)
 	fmt.Printf("Memoria principal inicializada con %d bytes\n", utils.GetConfig().TamanioMemoria)
@@ -31,6 +28,7 @@ func main() {
 	http.HandleFunc("/init", utils.HandlerInit)
 	http.HandleFunc("/fetch", utils.HandlerFetch)
 	http.HandleFunc("/handshake", utils.HandlerHandshake)
+	//http.HandleFunc("/hay_memoria", utils.HandlerHayMemoria)
 	http.HandleFunc("/lectura", utils.HandlerLectura)
 	http.HandleFunc("/escritura", utils.HandlerEscritura)
 	http.HandleFunc("/finalizar", utils.HandlerFinalizar)

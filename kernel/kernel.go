@@ -18,11 +18,11 @@ func main() {
 
 	// 2️⃣ Chequeo argumento --algoritmo
 	if len(os.Args) > 1 {
-		for i := 1; i < len(os.Args); i++ {
-			arg := os.Args[i]
+		for _, arg := range os.Args[1:] {
 			if strings.HasPrefix(arg, "--algoritmo=") {
 				val := strings.TrimPrefix(arg, "--algoritmo=")
 				val = strings.TrimSpace(strings.ToUpper(val))
+				fmt.Println("este es el val ", val)
 				rutaConfig = fmt.Sprintf("kernel/configs/config%s.json", val)
 				fmt.Printf("✅ Usando archivo de configuración específico: %s\n", rutaConfig)
 			}

@@ -41,3 +41,173 @@ func main() {
 		globals.ConfigGlobal = config
 	}
 	log.Printf("Algoritmo FINAL elegido: %s", globals.ConfigGlobal.SchedulerAlgorithm)
+
+	///////////////////////////////////////////////////////////////
+	mediano plazo
+	//////////////////////////////////////////////////////////////
+
+
+	go utils.iniciarTimerSuspension(proceso)
+
+// Colas para estados adicionales
+var ColaSuspBlocked []*PCB   // procesos suspendidos y bloqueados
+var ColaSuspReady []*PCB     // procesos suspendidos listos
+
+func iniciarTimerSuspension(p *PCB) {
+	duracion := time.Duration(globals.ConfigGlobal.TiempoMaxBloqueado) * time.Second
+	timer := time.NewTimer(duracion)
+
+	// Creamos el canal de cancelación si no existe
+	if p.CancelarSuspension == nil {
+		p.CancelarSuspension = make(chan struct{})
+	}
+
+	go func() {
+		select {
+		case <-timer.C:
+			// ⏱ Timer terminó → suspender si sigue en BLOCKED
+			for i, pcb := range ColaBlocked {
+				if pcb.PID == p.PID && pcb.EstadoActual == "BLOCKED" {
+					// Sacar de BLOCKED
+					ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
+					pcb.EstadoActual = "SUSP_BLOCKED"
+					ColaSuspBlocked = append(ColaSuspBlocked, pcb)
+
+					log.Printf("🧊 Proceso PID %d pasó a SUSP. BLOCKED (timeout)", pcb.PID)
+
+					// Mover a swap
+					go NotificarSuspensionAMemoria(pcb)
+
+					// Intentar admitir procesos
+					go VerificarAdmisiones()
+					return
+				}
+			}
+
+		case <-p.CancelarSuspension:
+			// 🚫 El IO terminó antes → no suspender
+			log.Printf("⏹ Timer de suspensión cancelado para PID %d", p.PID)
+			timer.Stop()
+			return
+		}
+	}()
+}
+
+
+func NotificarSuspensionAMemoria(p *PCB) {
+	url := "http://127.0.0.1:8002/suspender"
+
+	body, _ := json.Marshal(map[string]int{"pid": p.PID})
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
+	if err != nil {
+		log.Printf("❌ Error al notificar suspensión a Memoria: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	log.Printf("📤 Se notificó a Memoria la suspensión del PID %d", p.PID)
+}
+
+
+//para meter procesos a Memoria
+func VerificarAdmisiones() {
+	// Primero SUSP.READY
+	for len(ColaSuspReady) > 0 && HayMemoriaDisponible() {
+		p := ColaSuspReady[0]
+		ColaSuspReady = ColaSuspReady[1:]
+
+		// Pedir a Memoria que lo devuelva de swap
+		if TraerDeSwapAMemoria(p) {
+			p.EstadoActual = "READY"
+			ColaReady = append(ColaReady, p)
+			CanalReady <- struct{}{}
+			log.Printf("✅ Proceso PID %d volvió a memoria (de SUSP.READY)", p.PID)
+		}
+	}
+
+	// Después NEW
+	for len(ColaNew) > 0 && HayMemoriaDisponible() && len(ColaSuspReady) == 0 {
+		p := ColaNew[0]
+		ColaNew = ColaNew[1:]
+
+		if CargarEnMemoria(p) {
+			p.EstadoActual = "READY"
+			ColaReady = append(ColaReady, p)
+			CanalReady <- struct{}{}
+			log.Printf("🚀 Proceso PID %d ingresó desde NEW", p.PID)
+		}
+	}
+}
+
+
+
+func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
+	var data struct {
+		PID int `json:"pid"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
+		return
+	}
+
+	log.Printf("📩 Recibido FIN de IO para PID %d", data.PID)
+
+	// 1️⃣ Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
+	for i, p := range ColaSuspBlocked {
+		if p.PID == data.PID {
+			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
+			p.EstadoActual = "SUSP_READY"
+			ColaSuspReady = append(ColaSuspReady, p)
+			log.Printf("🔁 PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
+
+			// 🚀 Intentar traerlo a memoria
+			go VerificarAdmisiones()
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+	}
+
+	// 2️⃣ Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
+	for i, p := range ColaBlocked {
+		if p.PID == data.PID {
+			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
+			p.EstadoActual = "READY"
+			ColaReady = append(ColaReady, p)
+			log.Printf("✅ PID %d pasó de BLOCKED a READY", p.PID)
+
+			// 🔴 Cancelar timer de suspensión si estaba corriendo
+			if p.CancelarSuspension != nil {
+				close(p.CancelarSuspension)
+				p.CancelarSuspension = nil
+			}
+
+			CanalReady <- struct{}{}
+			CPUsDisponibles <- struct{}{}
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+	}
+
+	log.Printf("❌ PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
+	w.WriteHeader(http.StatusNotFound)
+}
+
+
+
+//va dentro del handler IOfinalizado
+for i, p := range ColaSuspBlocked {
+	if p.PID == data.PID {
+		ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
+		p.EstadoActual = "SUSP_READY"
+		ColaSuspReady = append(ColaSuspReady, p)
+		log.Printf("🔁 Proceso PID %d pasó a SUSP. READY", p.PID)
+		go VerificarAdmisiones()
+		return
+	}
+}
+
+//va dentro del handler IOfinalizado
+if p.CancelarSuspension != nil {
+	close(p.CancelarSuspension)
+}
