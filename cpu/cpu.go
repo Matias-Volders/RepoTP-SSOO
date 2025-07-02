@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
 	"strconv"
 
@@ -65,6 +66,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 
 	for {
 		// 1. FETCH
+		logger.Infof("## PID: %d - FETCH - Program Counter: %d", pcb.PID, pcb.PC)
 		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
 		if err != nil {
 			logger.Logger.Error("Error al hacer fetch a Memoria", "error", err)
@@ -75,6 +77,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		// 2. Decode
 		instr := utils.Decode(instrStr)
 		logger.Logger.Info("Instrucción obtenida", "Nombre", instr.Nombre, "Operandos", instr.Operandos)
+		logger.Infof("## PID: %d - Ejecutando: %s - %s", pcb.PID, instr.Nombre, strings.Join(instr.Operandos, " "))
 
 		// 3. Execute
 		utils.Execute(instr, pcb.PID, pcb.IP, pcb.Puerto, pcb.PC)
@@ -94,9 +97,79 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		case "NOOP", "NO_OP":
 			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC)
-			//return
-		default: //FALTAN DEMAS INSTRUCCIONES (DE MEMO)
-			fmt.Println("no se conoce la instruccion")
+			return
+		case "READ":
+			if len(instr.Operandos) < 2 {
+				logger.Logger.Error("Instrucción READ mal formada", "operandos", instr.Operandos)
+				break
+			}
+			direccionLogica, _ := strconv.Atoi(instr.Operandos[0])
+			tamanio, _ := strconv.Atoi(instr.Operandos[1])
+
+			direccionFisica, err := TraducirDireccion(pcb.PID, direccionLogica)
+			if err != nil {
+				logger.Logger.Error("Error en traducción para READ", "error", err)
+				break
+			}
+
+			url := fmt.Sprintf("%s/leer?pid=%d&direccion=%d&tamanio=%d", memoriaURL, pcb.PID, direccionFisica, tamanio)
+			resp, err := http.Get(url)
+			if err != nil {
+				logger.Logger.Error("Error al hacer GET a Memoria en READ", "error", err)
+				break
+			}
+			defer resp.Body.Close()
+
+			var resultado struct {
+				Valor string `json:"valor"`
+			}
+			json.NewDecoder(resp.Body).Decode(&resultado)
+
+			logger.Logger.Info("PID: %d - Acción: LEER", "Direccion Física", direccionFisica, "Valor", resultado.Valor)
+			pcb.PC++
+
+		case "WRITE":
+			if len(instr.Operandos) < 2 {
+				logger.Logger.Error("Instrucción WRITE mal formada", "operandos", instr.Operandos)
+				break
+			}
+			direccionLogica, _ := strconv.Atoi(instr.Operandos[0])
+			valor := instr.Operandos[1]
+
+			direccionFisica, err := TraducirDireccion(pcb.PID, direccionLogica)
+			if err != nil {
+				logger.Logger.Error("Error en traducción para WRITE", "error", err)
+				break
+			}
+
+			url := fmt.Sprintf("%s/escribir", memoriaURL)
+			cuerpo := map[string]interface{}{
+				"pid":       pcb.PID,
+				"direccion": direccionFisica,
+				"valor":     valor,
+			}
+			jsonData, _ := json.Marshal(cuerpo)
+
+			resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+			if err != nil {
+				logger.Logger.Error("Error al hacer POST a Memoria en WRITE", "error", err)
+				break
+			}
+			defer resp.Body.Close()
+
+			logger.Logger.Info("PID: %d - Acción: ESCRIBIR", "Direccion Física", direccionFisica, "Valor", valor)
+			pcb.PC++
+
+		case "GOTO":
+			if len(instr.Operandos) < 1 {
+				logger.Logger.Error("Instrucción GOTO mal formada", "operandos", instr.Operandos)
+				break
+			}
+			nuevoPC, _ := strconv.Atoi(instr.Operandos[0])
+			logger.Logger.Info("GOTO - Cambiando PC", "Nuevo PC", nuevoPC)
+			pcb.PC = nuevoPC
+			fmt.Println("No se conoce la instrucción:", instr.Nombre)
+			pcb.PC++
 		}
 
 		// 5. CHECK INTERRUPT
@@ -106,6 +179,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		}
 		if interrumpido {
 			logger.Logger.Info("Proceso interrumpido por Kernel", "PID", pcb.PID)
+			logger.Infof("## Llega interrupción al puerto Interrupt")
 			notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC)
 			return
 		}
@@ -157,7 +231,7 @@ func main() {
 
 	logger.InitLogger("DEBUG")
 
-	config := utils.CargarConfig("cpu/config.json")
+	config := utils.CargarConfig("config.json")
 	puertoCPU = config.PuertoCPU
 	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
 

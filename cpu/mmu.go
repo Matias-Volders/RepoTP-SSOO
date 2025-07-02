@@ -30,10 +30,9 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	// 2. Buscar en la TLB
 	marco, encontrado := utils.TLBGlobal.Buscar(pid, pagina)
 	if encontrado {
-		logger.Infof("TLB HIT: PID=%d Página=%d → Marco=%d", pid, pagina, marco)
+		logger.Infof("PID: %d - TLB HIT - Pagina: %d", pid, pagina)
 	} else {
-		logger.Infof("TLB MISS: PID=%d Página=%d", pid, pagina)
-
+		logger.Infof("PID: %d - TLB MISS - Pagina: %d", pid, pagina)
 		var err error
 		marco, err = ConsultarMemoria(pid, pagina)
 		if err != nil {
@@ -44,7 +43,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	}
 
 	// 3. Simular carga de contenido desde Memoria para agregarlo a la caché
-	contenidoSimulado := make([]byte, tamanioPagina) 
+	contenidoSimulado := make([]byte, tamanioPagina)
 	utils.CacheGlobal.Agregar(pid, pagina, contenidoSimulado)
 
 	direccionFisica := marco*tamanioPagina + desplazamiento

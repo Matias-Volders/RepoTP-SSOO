@@ -1,8 +1,13 @@
 package utils
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"sync"
 
+	"github.com/sisoputnfrba/tp-golang/cpu/globals"
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 )
 
@@ -26,7 +31,6 @@ type CachePaginas struct {
 
 var CacheGlobal *CachePaginas
 
-
 // NuevaCachePaginas crea e inicializa una caché.
 // - tamanio: número máximo de páginas en caché (0 = deshabilitada).
 // - algoritmo: “CLOCK” o “CLOCK-M”.
@@ -48,9 +52,12 @@ func (cache *CachePaginas) Buscar(pid, pagina int) (*EntradaCache, bool) {
 	for _, e := range cache.Entradas {
 		if e.PID == pid && e.NumeroPagina == pagina {
 			e.Usada = true
+			logger.Infof("PID: %d - Cache Hit - Pagina: %d", pid, pagina)
 			return e, true
 		}
 	}
+
+	logger.Infof("PID: %d - Cache Miss - Pagina: %d", pid, pagina)
 	return nil, false
 }
 
@@ -76,10 +83,12 @@ func (cache *CachePaginas) Agregar(pid, pagina int, contenido []byte) {
 	if len(cache.Entradas) < cache.Tamanio {
 		// Aún hay lugar
 		cache.Entradas = append(cache.Entradas, nueva)
+		logger.Infof("PID: %d - Cache Add - Pagina: %d", pid, pagina)
 		return
 	}
 	// Ya está llena → reemplazo
 	cache.reemplazarEntrada(nueva)
+	logger.Infof("PID: %d - Cache Add - Pagina: %d", pid, pagina)
 }
 
 // reemplazarEntrada aplica CLOCK o CLOCK-M según cache.Reemplazo.
@@ -96,7 +105,7 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) {
 				cache.avanzarClock(n)
 				return
 			}
-			// le damos “segunda oportunidad”
+			// le damos segunda oportunidad
 			e.Usada = false
 
 		case "CLOCK-M":
@@ -128,8 +137,25 @@ func (cache *CachePaginas) avanzarClock(n int) {
 // writeBackSiNecesario envía la página modificada a Memoria antes de reemplazarla.
 func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
 	if e.Modificada {
-		// Aquí iría el POST a Memoria: escribir e.Contenido en la dirección física.
-		logger.Infof("Cache → Write-back PID %d, página %d", e.PID, e.NumeroPagina)
+		direccionFisica := e.NumeroPagina * 256 // ⚠️ usar tamanioPagina real si está parametrizado
+
+		body := map[string]interface{}{
+			"pid":       e.PID,
+			"direccion": direccionFisica,
+			"valor":     string(e.Contenido),
+		}
+
+		jsonData, _ := json.Marshal(body)
+		url := fmt.Sprintf("http://%s:%d/escribir", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
+
+		resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+		if err != nil {
+			logger.Logger.Error("Error en writeBack al escribir en memoria", "error", err)
+			return
+		}
+		defer resp.Body.Close()
+
+		logger.Infof("PID: %d - Memory Update - Página: %d - Frame: %d", e.PID, e.NumeroPagina, e.NumeroPagina)
 	}
 }
 
