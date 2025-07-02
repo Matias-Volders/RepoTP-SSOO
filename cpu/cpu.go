@@ -97,7 +97,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		case "NOOP", "NO_OP":
 			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC)
-			return
+			
 		case "READ":
 			if len(instr.Operandos) < 2 {
 				logger.Logger.Error("Instrucción READ mal formada", "operandos", instr.Operandos)
@@ -171,6 +171,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			fmt.Println("No se conoce la instrucción:", instr.Nombre)
 			pcb.PC++
 		}
+		//falta init proc y dump memory
 
 		// 5. CHECK INTERRUPT
 		interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
@@ -216,22 +217,23 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 func main() {
 
 	//para q cargue su ip y puerto al kernel
-
+	
 	go func() {
 		err := utils.HacerHandshakeConKernel("CPU", "127.0.0.1", 8004)
 		if err != nil {
 			logger.Logger.Error("No se pudo hacer handshake con el Kernel", "error", err)
 		}
 	}()
-
+	
 	if len(os.Args) < 2 {
 		log.Fatal("Debe pasar el ID de la CPU como argumento ")
 	}
 	idCPU = os.Args[1]
 
 	logger.InitLogger("DEBUG")
-
-	config := utils.CargarConfig("config.json")
+	
+	config := utils.CargarConfig("cpu/config.json")
+	
 	puertoCPU = config.PuertoCPU
 	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
 

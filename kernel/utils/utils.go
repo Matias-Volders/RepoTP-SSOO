@@ -15,11 +15,17 @@ import (
 	"time"
 
 	"github.com/sisoputnfrba/tp-golang/kernel/globals"
+
+
+	
+
 )
 
 // -----------------------------------------------------------------------------
 // Crear proceso inicial cuando arranca el Kernel
 // -----------------------------------------------------------------------------
+
+
 
 func CrearProcesoInicial(args []string) {
 	if len(args) < 3 {
@@ -43,10 +49,27 @@ func CrearProcesoInicial(args []string) {
 	ColaNew = append(ColaNew, proceso)
 	CanalNew <- struct{}{}
 
+
 	log.Printf("Proceso inicial agregado a NEW: %+v (Archivo: %s, Tamaño: %d)", proceso, archivoAbs, tamanio)
 
 	// Enviarlo a Memoria
 	EnviarProcesoAMemoria(proceso.PID, tamanio, archivoAbs)
+}
+
+
+// -----------------------------------------------------------------------------
+// Crear proceso inicial cuando arranca el Kernel
+// -----------------------------------------------------------------------------
+
+var contadorPID int
+var muPID sync.Mutex
+
+func ObtenerSiguientePID() int {
+	muPID.Lock()
+	defer muPID.Unlock()
+	pid := contadorPID
+	contadorPID++
+	return pid
 }
 
 // -----------------------------------------------------------------------------
@@ -639,7 +662,6 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	clave := fmt.Sprintf("%s:%s", datos.CPU, datos.Puerto)
 	proceso := ProcesosEnEjecucion[clave]
 	log.Printf("Valor actual en mapa para clave '%s': %+v", datos.CPU, proceso)
-	fmt.Printf("DINOSAURIO")
 	if proceso == nil {
 		log.Printf("No se encontró el proceso en ejecución en CPU %s con PID %d", datos.CPU, datos.PID)
 		w.WriteHeader(http.StatusNotFound)
@@ -663,7 +685,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		CPUsDisponibles <- struct{}{}
 
 		go iniciarTimerSuspension(proceso)
-	case "YIELD", "NOOP":
+	case "YIELD", "NOOP", "NO_OP":
 		// Acá actualizamos el PC recibido
 		proceso.PC = datos.PC
 		proceso.EstadoActual = "READY"
@@ -672,6 +694,19 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		CanalReady <- struct{}{}
 		log.Printf("↩️ Proceso PID %d devuelto a READY con nuevo PC = %d", datos.PID, datos.PC)
 		CPUsDisponibles <- struct{}{}
+
+	case "INIT_PROC":
+		
+		// Crear el nuevo PCB
+		pcb := CrearPCB(ObtenerSiguientePID(), "NEW")
+	
+		// Loguear la creación
+		log.Printf("## (%d) Se crea el proceso - Estado: NEW", pcb.PID)
+	
+		// Encolarlo
+		ColaNew = append(ColaNew, pcb)
+		CanalNew <- struct{}{}
+	
 
 	default: //FALTAN DEMAS INSTRUCCIONES (MAYBE)
 		log.Printf("Motivo desconocido recibido desde CPU: %s", datos.Motivo)

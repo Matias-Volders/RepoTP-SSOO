@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/sisoputnfrba/tp-golang/io/globals"
 )
@@ -36,7 +35,7 @@ func HacerHandshakeConKernel(modulo string, ip string, puerto int, nombredisp st
 		"modulo":             modulo,
 		"ip":                 ip,
 		"puerto":             puerto,
-		"nombre dispositivo": nombredisp,
+		"nombre_dispositivo": nombredisp,
 	}
 
 	jsonData, err := json.Marshal(datos)
@@ -57,7 +56,7 @@ type IORequest struct {
 	PID    int `json:"pid"`
 	Tiempo int `json:"tiempo"` // duración en segundos
 }
-
+/*
 func HandleIORequest(w http.ResponseWriter, r *http.Request) {
 	var req IORequest
 	err := json.NewDecoder(r.Body).Decode(&req)
@@ -80,7 +79,7 @@ func simularOperacionIO(pid, tiempo int) {
 		log.Printf("Se notificó al Kernel la finalización de la operación de IO para PID %d\n", pid)
 	}
 }
-
+*/
 func NotifyKernelFinIO(pid int) error {
 	payload := map[string]int{
 		"pid": pid,
@@ -102,11 +101,14 @@ func NotifyKernelFinIO(pid int) error {
 }
 
 func EsperarSenales(nombre string) {
+	fmt.Print("ENtre al sign1")
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-
+	fmt.Print("ENtre al sign222222")
 	sig := <-sigs
-	log.Printf("🛑 Señal recibida: %s. Notificando al Kernel y cerrando IO...", sig)
+	
+	log.Printf("Señal recibida: %s. Notificando al Kernel y cerrando IO...", sig)
+	log.Printf("📤 Enviando cierre del dispositivo IO [%s] al Kernel...", nombre) // ✅ Agregado
 
 	data := map[string]string{"modulo": nombre}
 	jsonData, _ := json.Marshal(data)
