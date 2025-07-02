@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/sisoputnfrba/tp-golang/kernel/globals"
 )
@@ -69,10 +70,10 @@ func HacerHandshake(nombre string, ip string, puerto int) {
 
 func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
-		Modulo string `json:"modulo"`
-		IP     string `json:"ip"`
-		Puerto int    `json:"puerto"`
-		//NombreDispositivo string `json:"nombre_dispositivo"` // este es el nombre correcto
+		Modulo            string `json:"modulo"`
+		IP                string `json:"ip"`
+		Puerto            int    `json:"puerto"`
+		NombreDispositivo string `json:"nombre_dispositivo"` // este es el nombre correcto
 	}
 
 	err := json.NewDecoder(r.Body).Decode(&datos)
@@ -80,7 +81,10 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Error leyendo el handshake", http.StatusBadRequest)
 		return
 	}
-
+	//fmt.Println("el nombre del del dispo es ", datos.NombreDispositivo)
+	fmt.Println("el IP del del dispo es ", datos.IP)
+	fmt.Println("el puerto del del dispo es ", datos.Puerto)
+	fmt.Println("El dispo es ", datos.NombreDispositivo)
 	switch datos.Modulo {
 	case "Memoria":
 		globals.MemoriaListo <- struct{}{}
@@ -95,10 +99,9 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		log.Printf("CPU registrada: %s (%s:%d)", idCPU, datos.IP, datos.Puerto)
 
 	case "IO":
-		//globals.IPIO = datos.IP
-		//globals.PuertoIO = datos.Puerto
 		globals.IPIO = datos.IP
 		globals.PuertoIO = datos.Puerto
+		//globals.NombreIO = datos.NombreDispositivo
 		log.Printf("IO registrado: %s:%d", datos.IP, datos.Puerto)
 	}
 
@@ -479,7 +482,7 @@ func EnviarIO(pid int, tiempo int) {
 }
 
 // Handler para recibir la respuesta de IO cuando termina un proceso bloqueado
-
+/*
 func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 
 	var data struct {
@@ -511,8 +514,8 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 }
+*/
 
-/*
 func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	var data struct {
 		PID int `json:"pid"`
@@ -564,7 +567,6 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	log.Printf("❌ PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
 	w.WriteHeader(http.StatusNotFound)
 }
-*/
 
 // -----------------------------------------------------------------------------
 // Estructura y función para leer config.json
@@ -637,7 +639,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	clave := fmt.Sprintf("%s:%s", datos.CPU, datos.Puerto)
 	proceso := ProcesosEnEjecucion[clave]
 	log.Printf("Valor actual en mapa para clave '%s': %+v", datos.CPU, proceso)
-
+	fmt.Printf("DINOSAURIO")
 	if proceso == nil {
 		log.Printf("No se encontró el proceso en ejecución en CPU %s con PID %d", datos.CPU, datos.PID)
 		w.WriteHeader(http.StatusNotFound)
@@ -660,7 +662,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		log.Printf("Proceso PID %d bloqueado por IO", datos.PID)
 		CPUsDisponibles <- struct{}{}
 
-		//go iniciarTimerSuspension(proceso)
+		go iniciarTimerSuspension(proceso)
 	case "YIELD", "NOOP":
 		// Acá actualizamos el PC recibido
 		proceso.PC = datos.PC
@@ -671,7 +673,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		log.Printf("↩️ Proceso PID %d devuelto a READY con nuevo PC = %d", datos.PID, datos.PC)
 		CPUsDisponibles <- struct{}{}
 
-	default:
+	default: //FALTAN DEMAS INSTRUCCIONES (MAYBE)
 		log.Printf("Motivo desconocido recibido desde CPU: %s", datos.Motivo)
 	}
 
@@ -699,7 +701,6 @@ func ManejarInterrupcion(w http.ResponseWriter, r *http.Request) {
 // Mediano plazo
 // -----------------------------------------------------------------------------
 
-/*
 func iniciarTimerSuspension(p *PCB) {
 	duracion := time.Duration(globals.ConfigGlobal.SuspensionTime) * time.Second
 	timer := time.NewTimer(duracion)
@@ -836,4 +837,3 @@ func CargarEnMemoria(p *PCB) bool {
 
 	return resp.StatusCode == http.StatusOK
 }
-*/

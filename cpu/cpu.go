@@ -95,7 +95,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC)
 			//return
-		default:
+		default: //FALTAN DEMAS INSTRUCCIONES (DE MEMO)
 			fmt.Println("no se conoce la instruccion")
 		}
 

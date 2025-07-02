@@ -3,14 +3,14 @@ package utils
 import "github.com/sisoputnfrba/tp-golang/kernel/globals"
 
 type PCB struct {
-	PID            int
-	PC             int
-	EstadoActual   string
-	TiempoUsado    float64
-	EstimadoRafaga float64 `json:"estimado_rafaga"`
-	IP             string
-	Puerto         int
-	//CancelarSuspension chan struct{}
+	PID                int
+	PC                 int
+	EstadoActual       string
+	TiempoUsado        float64
+	EstimadoRafaga     float64 `json:"estimado_rafaga"`
+	IP                 string
+	Puerto             int
+	CancelarSuspension chan struct{} `json:"-"`
 }
 
 // Crea un proceso con los datos necesarios

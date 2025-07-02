@@ -20,6 +20,7 @@ var IPCPU string
 var PuertoCPU int
 var IPIO string
 var PuertoIO int
+var NombreIO string
 
 type DispositivoIO struct {
 	IP     string

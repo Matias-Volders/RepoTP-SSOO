@@ -7,6 +7,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/sisoputnfrba/tp-golang/io/globals"
@@ -29,11 +31,12 @@ func CargarConfig(path string) *globals.Config {
 	return &cfg
 }
 
-func HacerHandshakeConKernel(modulo, ip string, puerto int) error {
+func HacerHandshakeConKernel(modulo string, ip string, puerto int, nombredisp string) error {
 	datos := map[string]interface{}{
-		"modulo": modulo,
-		"ip":     ip,
-		"puerto": puerto,
+		"modulo":             modulo,
+		"ip":                 ip,
+		"puerto":             puerto,
+		"nombre dispositivo": nombredisp,
 	}
 
 	jsonData, err := json.Marshal(datos)
@@ -96,4 +99,19 @@ func NotifyKernelFinIO(pid int) error {
 	}
 
 	return nil
+}
+
+func EsperarSenales(nombre string) {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+
+	sig := <-sigs
+	log.Printf("🛑 Señal recibida: %s. Notificando al Kernel y cerrando IO...", sig)
+
+	data := map[string]string{"modulo": nombre}
+	jsonData, _ := json.Marshal(data)
+	url := "http://127.0.0.1:8001/io_finalizo"
+
+	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	os.Exit(0)
 }
