@@ -18,6 +18,7 @@ func main() {
 
 	// Iniciar logger
 	utils.InitLogger(utils.GetConfig().LogLevel)
+	//Crear archivo spawpfile.bin
 	file, err := os.Create(utils.GetConfig().SwapfilePath)
 	if err != nil {
 		log.Fatalf("No se pudo crear el swapfile: %v", err)

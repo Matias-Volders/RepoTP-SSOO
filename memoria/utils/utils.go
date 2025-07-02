@@ -47,7 +47,9 @@ type Config struct {
 	IPKernel       string `json:"ip_kernel"`
 	PuertoKernel   int    `json:"puerto_kernel"`
 }
-
+type respuestaDisponibilidad struct {
+	Disponible bool `json:"disponible"`
+}
 type EntradaPagina struct {
 	Frame    int
 	Presente bool
@@ -117,6 +119,18 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "JSON inválido", http.StatusBadRequest)
 		log.Printf("Error al parsear JSON: %v", err)
+		return
+	}
+	if req.Tamano <= 0 {
+		http.Error(w, "Tamaño inválido (debe ser mayor a 0)", http.StatusBadRequest)
+		Logger.Warn("Intento de crear proceso con tamaño inválido", slog.Int("PID", req.PID), slog.Int("Tamaño", req.Tamano))
+		return
+	}
+
+	// Verificar si el PID ya fue inicializado
+	if _, existe := PageTables[req.PID]; existe {
+		http.Error(w, fmt.Sprintf("PID %d ya existe", req.PID), http.StatusBadRequest)
+		Logger.Warn("Intento de inicializar PID duplicado", slog.Int("PID", req.PID))
 		return
 	}
 
@@ -250,8 +264,7 @@ func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// Handler para /fetch
-// HandlerFetch devuelve una instrucción según PID y PC
+// Handler para /fetch devuelve una instrucción según PID y PC
 func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		PID int `json:"pid"`
@@ -287,6 +300,12 @@ func HandlerFinalizar(w http.ResponseWriter, r *http.Request) {
 	err := json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
 		http.Error(w, "Error al decodificar JSON", http.StatusBadRequest)
+		return
+	}
+	// Verificar si el PID existe antes de intentar finalizarlo
+	if _, existe := PageTables[req.PID]; !existe {
+		http.Error(w, fmt.Sprintf("PID %d ya fue finalizado o no existe", req.PID), http.StatusBadRequest)
+		Logger.Warn("Intento de finalizar un PID inexistente", slog.Int("PID", req.PID))
 		return
 	}
 
@@ -375,9 +394,58 @@ func HandlerDump(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// HandlerTraducir recibe un pid y número de página, y devuelve el marco correspondiente
+func HandlerTraducir(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Método no permitido", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		PID    int `json:"pid"`
+		Pagina int `json:"pagina"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+
+	// Simulamos que el número de marco es igual al número de página por ahora
+	// En tu implementación real, esto debería hacer lookup en la tabla de páginas
+	tabla := PageTables[req.PID]
+	if tabla == nil {
+		http.Error(w, fmt.Sprintf("No existe tabla de páginas para el PID %d", req.PID), http.StatusNotFound)
+		return
+	}
+
+	marco, err := obtenerMarcoDePagina(tabla, req.Pagina)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Error al traducir página: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	resp := map[string]int{"marco": marco}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
+
+// Handler que expone si hay memoria disponible
+func HandlerHayMemoria(w http.ResponseWriter, r *http.Request) {
+	// Vamos a considerar que hay memoria disponible si hay al menos 1 frame libre
+	framesLibres := contarFramesLibres()
+	disponible := framesLibres > 0
+
+	resp := respuestaDisponibilidad{Disponible: disponible}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
+
 // =============================
 // FUNCIONES INTERNAS
 // =============================
+
+//CARGA Y ACCESO A CONFIG
 
 // CargarConfig lee el archivo de configuración
 func CargarConfig(ruta string) error {
@@ -392,6 +460,118 @@ func CargarConfig(ruta string) error {
 	log.Printf("Configuración cargada: %+v\n", config)
 	return nil
 }
+
+// Devuelve la configuracion cargada
+func GetConfig() Config {
+	return config
+}
+
+//FUNCIONES  DE ADMINISTRACION DE ESTRUCTURAS
+
+// Crea tablas de páginas de varios niveles
+func crearTablasParaProceso(pid int, cantPaginas int) *TablaDePaginas {
+	niveles := config.NumberOfLevels
+	root := &TablaDePaginas{Nivel: 1, Entradas: map[int]*EntradaPagina{}, SubTablas: map[int]*TablaDePaginas{}}
+
+	for i := 0; i < cantPaginas; i++ {
+		numPagina := i
+		indices := make([]int, niveles)
+		for j := 0; j < niveles; j++ {
+			potencia := int(math.Pow(float64(config.EntriesPerPage), float64(niveles-j-1)))
+			indices[j] = (numPagina / potencia) % config.EntriesPerPage
+		}
+
+		actual := root
+		for j := 0; j < niveles-1; j++ {
+			if actual.SubTablas[indices[j]] == nil {
+				actual.SubTablas[indices[j]] = &TablaDePaginas{
+					Nivel:     actual.Nivel + 1,
+					Entradas:  map[int]*EntradaPagina{},
+					SubTablas: map[int]*TablaDePaginas{},
+				}
+			}
+			actual = actual.SubTablas[indices[j]]
+		}
+
+		// Asignar marco
+		frame := buscarFrameLibre()
+		actual.Entradas[indices[niveles-1]] = &EntradaPagina{
+			Frame:    frame,
+			Presente: true,
+		}
+	}
+
+	return root
+}
+
+// Busca un frame libre en memoria
+func buscarFrameLibre() int {
+	ocupados := make(map[int]bool)
+	pageSize := config.PageSize
+
+	// Recorremos todas las tablas para marcar los frames ya usados
+	for _, tabla := range PageTables {
+		marcosUsados := recolectarFrames(tabla)
+		for _, frame := range marcosUsados {
+			ocupados[frame] = true
+		}
+	}
+
+	totalFrames := config.TamanioMemoria / pageSize
+	for i := 0; i < totalFrames; i++ {
+		if !ocupados[i] {
+			return i
+		}
+	}
+
+	return -1 // Esto no debería pasar si ya validaste antes
+}
+
+// Calcula cuántos frames estan disponibles
+func contarFramesLibres() int {
+	total := config.TamanioMemoria / config.PageSize
+	usados := 0
+	for _, tabla := range PageTables {
+		usados += len(tabla.Entradas)
+	}
+	return total - usados
+}
+
+// Verifica si un frame está ocupado por algun proceso
+func estaFrameOcupado(frame int) bool {
+	for _, tabla := range PageTables {
+		frames := recolectarFrames(tabla)
+		for _, f := range frames {
+			if f == frame {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Devuelve todos los marcos usados por una tabla
+func recolectarFrames(tabla *TablaDePaginas) []int {
+	var frames []int
+
+	if tabla == nil {
+		return frames
+	}
+
+	for _, entrada := range tabla.Entradas {
+		if entrada != nil && entrada.Presente {
+			frames = append(frames, entrada.Frame)
+		}
+	}
+
+	for _, sub := range tabla.SubTablas {
+		frames = append(frames, recolectarFrames(sub)...)
+	}
+
+	return frames
+}
+
+// TRADUCCION Y ACCESO A DIRECCIONES
 
 // Traduccion de direccion logica a direccion fisica
 func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
@@ -476,6 +656,38 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 	direccionFisica := numeroMarco*config.PageSize + desplazamiento
 	return direccionFisica, nil
 }
+
+// Devuelve el número de marco asociado a una página lógica del proceso, si está presente en memoria.
+func obtenerMarcoDePagina(tabla *TablaDePaginas, numPagina int) (int, error) {
+	niveles := config.NumberOfLevels
+	entriesPerPage := config.EntriesPerPage
+
+	// Calcular índices por nivel
+	indices := make([]int, niveles)
+	for i := 0; i < niveles; i++ {
+		potencia := int(math.Pow(float64(entriesPerPage), float64(niveles-i-1)))
+		indices[i] = (numPagina / potencia) % entriesPerPage
+	}
+
+	for i := 0; i < niveles-1; i++ {
+		sub := tabla.SubTablas[indices[i]]
+		if sub == nil {
+			return -1, fmt.Errorf("subtabla faltante en nivel %d para índice %d", i, indices[i])
+		}
+		tabla = sub
+	}
+
+	entradaFinal := tabla.Entradas[indices[niveles-1]]
+	if entradaFinal == nil || !entradaFinal.Presente {
+		return -1, fmt.Errorf("entrada de página no presente")
+	}
+
+	return entradaFinal.Frame, nil
+}
+
+//SWAPPING
+
+// Busca una página válida para ser swappeada a disco, siguiendo una política simple (primera presente).
 func encontrarPaginaParaSwapping() (int, int, *EntradaPagina) {
 	for pid, tabla := range PageTables {
 		nivelFinal := tabla
@@ -492,95 +704,7 @@ func encontrarPaginaParaSwapping() (int, int, *EntradaPagina) {
 	return -1, -1, nil
 }
 
-// Crea tablas de páginas de varios niveles
-func crearTablasParaProceso(pid int, cantPaginas int) *TablaDePaginas {
-	niveles := config.NumberOfLevels
-	root := &TablaDePaginas{Nivel: 1, Entradas: map[int]*EntradaPagina{}, SubTablas: map[int]*TablaDePaginas{}}
-
-	for i := 0; i < cantPaginas; i++ {
-		numPagina := i
-		indices := make([]int, niveles)
-		for j := 0; j < niveles; j++ {
-			potencia := int(math.Pow(float64(config.EntriesPerPage), float64(niveles-j-1)))
-			indices[j] = (numPagina / potencia) % config.EntriesPerPage
-		}
-
-		actual := root
-		for j := 0; j < niveles-1; j++ {
-			if actual.SubTablas[indices[j]] == nil {
-				actual.SubTablas[indices[j]] = &TablaDePaginas{
-					Nivel:     actual.Nivel + 1,
-					Entradas:  map[int]*EntradaPagina{},
-					SubTablas: map[int]*TablaDePaginas{},
-				}
-			}
-			actual = actual.SubTablas[indices[j]]
-		}
-
-		// Asignar marco
-		frame := buscarFrameLibre()
-		actual.Entradas[indices[niveles-1]] = &EntradaPagina{
-			Frame:    frame,
-			Presente: true,
-		}
-	}
-
-	return root
-}
-
-// Busca un frame libre en memoria
-func buscarFrameLibre() int {
-	ocupados := make(map[int]bool)
-	pageSize := config.PageSize
-
-	// Recorremos todas las tablas para marcar los frames ya usados
-	for _, tabla := range PageTables {
-		marcosUsados := recolectarFrames(tabla)
-		for _, frame := range marcosUsados {
-			ocupados[frame] = true
-		}
-	}
-
-	totalFrames := config.TamanioMemoria / pageSize
-	for i := 0; i < totalFrames; i++ {
-		if !ocupados[i] {
-			return i
-		}
-	}
-
-	return -1 // Esto no debería pasar si ya validaste antes
-}
-
-// Calcula cuántos frames estan disponibles
-func contarFramesLibres() int {
-	total := config.TamanioMemoria / config.PageSize
-	usados := 0
-	for _, tabla := range PageTables {
-		usados += len(tabla.Entradas)
-	}
-	return total - usados
-}
-
-// Devuelve todos los marcos usados por una tabla
-func recolectarFrames(tabla *TablaDePaginas) []int {
-	var frames []int
-
-	if tabla == nil {
-		return frames
-	}
-
-	for _, entrada := range tabla.Entradas {
-		if entrada != nil && entrada.Presente {
-			frames = append(frames, entrada.Frame)
-		}
-	}
-
-	for _, sub := range tabla.SubTablas {
-		frames = append(frames, recolectarFrames(sub)...)
-	}
-
-	return frames
-}
+// Guarda los datos de una página de un proceso en el archivo de swap, a partir de un marco físico.
 func EscribirEnSwap(pid int, pagina int, datos []byte) {
 	file, err := os.OpenFile(config.SwapfilePath, os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
@@ -599,6 +723,8 @@ func EscribirEnSwap(pid int, pagina int, datos []byte) {
 		slog.Int("Tamaño", len(datos)),
 	)
 }
+
+// Carga desde el archivo de swap una página previamente guardada, y la escribe en un marco físico de memoria.
 func LeerDeSwap(pid int, offset int) []byte {
 	file, err := os.Open(config.SwapfilePath)
 	if err != nil {
@@ -615,6 +741,8 @@ func LeerDeSwap(pid int, offset int) []byte {
 	Logger.Info("SWAP lectura", slog.Int("PID", pid), slog.Int("Offset", offset))
 	return buffer
 }
+
+//SUSPENSION Y RESTAURACION
 
 // Guarda el contenido del proceso en el archivo swap
 func SuspenderProceso(pid int) error {
@@ -633,8 +761,6 @@ func SuspenderProceso(pid int) error {
 	swapIndex[pid] = offset
 
 	frames := recolectarFrames(tabla)
-
-	// Copiar el contenido de cada marco al archivo swap
 	// Copiar el contenido de cada marco al archivo swap
 	for _, frame := range frames {
 		ini := frame * config.PageSize
@@ -719,6 +845,8 @@ func RestaurarProceso(pid int, cantPaginas int) error {
 	return nil
 }
 
+// HERRAMIENTAS DE DEPURACION
+
 // Crea un volcado hexadecimal de los marcos usados
 func GenerarMemoryDump() error {
 	now := time.Now().Format("2006-01-02_15-04-05")
@@ -756,100 +884,4 @@ func GenerarMemoryDump() error {
 		slog.String("Archivo", nombreArchivo),
 	)
 	return nil
-}
-
-// Verifica si un frame está ocupado por algun proceso
-func estaFrameOcupado(frame int) bool {
-	for _, tabla := range PageTables {
-		frames := recolectarFrames(tabla)
-		for _, f := range frames {
-			if f == frame {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// Devuelve la configuracion cargada
-func GetConfig() Config {
-	return config
-}
-
-// HandlerTraducir recibe un pid y número de página, y devuelve el marco correspondiente
-func HandlerTraducir(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Método no permitido", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req struct {
-		PID    int `json:"pid"`
-		Pagina int `json:"pagina"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "JSON inválido", http.StatusBadRequest)
-		return
-	}
-
-	// Simulamos que el número de marco es igual al número de página por ahora
-	// En tu implementación real, esto debería hacer lookup en la tabla de páginas
-	tabla := PageTables[req.PID]
-	if tabla == nil {
-		http.Error(w, fmt.Sprintf("No existe tabla de páginas para el PID %d", req.PID), http.StatusNotFound)
-		return
-	}
-
-	marco, err := obtenerMarcoDePagina(tabla, req.Pagina)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Error al traducir página: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	resp := map[string]int{"marco": marco}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
-}
-
-func obtenerMarcoDePagina(tabla *TablaDePaginas, numPagina int) (int, error) {
-	niveles := config.NumberOfLevels
-	entriesPerPage := config.EntriesPerPage
-
-	// Calcular índices por nivel
-	indices := make([]int, niveles)
-	for i := 0; i < niveles; i++ {
-		potencia := int(math.Pow(float64(entriesPerPage), float64(niveles-i-1)))
-		indices[i] = (numPagina / potencia) % entriesPerPage
-	}
-
-	for i := 0; i < niveles-1; i++ {
-		sub := tabla.SubTablas[indices[i]]
-		if sub == nil {
-			return -1, fmt.Errorf("subtabla faltante en nivel %d para índice %d", i, indices[i])
-		}
-		tabla = sub
-	}
-
-	entradaFinal := tabla.Entradas[indices[niveles-1]]
-	if entradaFinal == nil || !entradaFinal.Presente {
-		return -1, fmt.Errorf("entrada de página no presente")
-	}
-
-	return entradaFinal.Frame, nil
-}
-
-// Handler que expone si hay memoria disponible
-type respuestaDisponibilidad struct {
-	Disponible bool `json:"disponible"`
-}
-
-func HandlerHayMemoria(w http.ResponseWriter, r *http.Request) {
-	// Vamos a considerar que hay memoria disponible si hay al menos 1 frame libre
-	framesLibres := contarFramesLibres()
-	disponible := framesLibres > 0
-
-	resp := respuestaDisponibilidad{Disponible: disponible}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
 }
