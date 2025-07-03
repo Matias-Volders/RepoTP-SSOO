@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
+	"time"
+
+	//"io"
 	"log"
 	"net/http"
 	"os"
@@ -25,23 +27,35 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 
 var puertoCPU int
 
-func notificarFinEjecucionConPC(pid int, motivo string, pc int) {
+func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []string) {
 
 	fmt.Printf("Antessssssss")
 	url := "http://localhost:8001/cpu_finalizo"
 
 	var datos struct {
-		PID    int    `json:"pid"`
-		Motivo string `json:"motivo"`
-		PC     int    `json:"pc"`
-		CPU    string `json:"cpu"`
-		Puerto string `json:"puerto"`
+		PID         int    `json:"pid"`
+		Motivo      string `json:"motivo"`
+		PC          int    `json:"pc"`
+		CPU         string `json:"cpu"`
+		Puerto      string `json:"puerto"`
+		Dispositivo string `json:"dispositivo"` //Prueba
+		Tiempo      int    `json:"tiempo"`      //Prueba
 	}
 	datos.Motivo = motivo
 	datos.PID = pid
 	datos.PC = pc
 	datos.Puerto = strconv.Itoa(puertoCPU)
 	datos.CPU = idCPU
+	if motivo == "IO" {
+		datos.Dispositivo = operandos[0]
+		logger.Debugf("Ejecutando I/O con dispositivo: %s", datos.Dispositivo)
+		num, err := strconv.Atoi(operandos[1])
+		if err != nil {
+			fmt.Println("Error:", err)
+		}
+		datos.Tiempo = num
+		logger.Debugf("Ejecutando I/O con tiempo: %s", datos.Tiempo)
+	}
 
 	jsonData, _ := json.Marshal(datos)
 	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
@@ -80,24 +94,75 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		logger.Infof("## PID: %d - Ejecutando: %s - %s", pcb.PID, instr.Nombre, strings.Join(instr.Operandos, " "))
 
 		// 3. Execute
-		utils.Execute(instr, pcb.PID, pcb.IP, pcb.Puerto, pcb.PC)
+		//utils.Execute(instr, pcb.PID, pcb.IP, pcb.Puerto, pcb.PC, pcb)
 		fmt.Printf("Ejecutando instrucción para PID %d: %s\n", pcb.PID, instr.Nombre)
+		//func Execute(instr Instruccion, pid int, ip string, puerto int, pc int)
+		/*
+			pid := pcb.PID
+			ip := pcb.IP
+			puerto := pcb.Puerto
+			pc := pcb.PC
+		*/
+		fmt.Println("Al entrar en Execute, la instrucción es:", instr.Nombre)
 
-		// 4. Verificar tipo de instrucción y notificar
 		switch instr.Nombre {
 		case "EXIT":
-			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC)
+			logger.Debugf("Ejecutando EXIT")
+			/*
+				data := map[string]interface{}{
+					"pid":    pid,
+					"ip":     ip,
+					"puerto": puerto,
+					"pc":     pc,
+					"motivo": "EXIT",
+				}
+			*/
+			// Tengo que MANDAR
+			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil)
+			//enviarAlKernel(data)
 			return
 
+		case "NO_OP", "NOOP":
+			logger.Debugf("Ejecutando NO_OP")
+			/*data := map[string]interface{}{
+				"pid":    pid,
+				"ip":     ip,
+				"puerto": puerto,
+				"pc":     pc,
+				"motivo": "NOOP",
+			}
+			*/
+			pcb.PC++
+			time.Sleep(5 * time.Second) // No usar timeSleep, a futuro cambiar
+			//Tengo que MANDAR
+			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC, nil)
+			//enviarAlKernel(data)
+
+			//return //En la otra versión tenía return. Está en duda
+
 		case "I/O", "IO":
-			fmt.Printf("Entrando al Ioooooo")
+			if len(instr.Operandos) == 0 {
+				logger.Debugf("Instrucción IO sin operandos")
+				return
+			}
+
+			/*
+				data := map[string]interface{}{
+					"pid":         pid,
+					"ip":          ip,
+					"puerto":      puerto,
+					"pc":          pc,
+					"motivo":      "IO",
+					"dispositivo": dispositivo,
+					"tiempo":      tiempo,
+				}
+			*/
 			pcb.PC++
-			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC)
+			// Tengo que MANDAR
+			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC, instr.Operandos)
+			//enviarAlKernel(data)
 			//return
-		case "NOOP", "NO_OP":
-			pcb.PC++
-			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC)
-			
+
 		case "READ":
 			if len(instr.Operandos) < 2 {
 				logger.Logger.Error("Instrucción READ mal formada", "operandos", instr.Operandos)
@@ -105,13 +170,11 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			}
 			direccionLogica, _ := strconv.Atoi(instr.Operandos[0])
 			tamanio, _ := strconv.Atoi(instr.Operandos[1])
-
 			direccionFisica, err := TraducirDireccion(pcb.PID, direccionLogica)
 			if err != nil {
 				logger.Logger.Error("Error en traducción para READ", "error", err)
 				break
 			}
-
 			url := fmt.Sprintf("%s/leer?pid=%d&direccion=%d&tamanio=%d", memoriaURL, pcb.PID, direccionFisica, tamanio)
 			resp, err := http.Get(url)
 			if err != nil {
@@ -119,12 +182,10 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			defer resp.Body.Close()
-
 			var resultado struct {
 				Valor string `json:"valor"`
 			}
 			json.NewDecoder(resp.Body).Decode(&resultado)
-
 			logger.Logger.Info("PID: %d - Acción: LEER", "Direccion Física", direccionFisica, "Valor", resultado.Valor)
 			pcb.PC++
 
@@ -149,14 +210,12 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 				"valor":     valor,
 			}
 			jsonData, _ := json.Marshal(cuerpo)
-
 			resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 			if err != nil {
 				logger.Logger.Error("Error al hacer POST a Memoria en WRITE", "error", err)
 				break
 			}
 			defer resp.Body.Close()
-
 			logger.Logger.Info("PID: %d - Acción: ESCRIBIR", "Direccion Física", direccionFisica, "Valor", valor)
 			pcb.PC++
 
@@ -170,10 +229,14 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			pcb.PC = nuevoPC
 			fmt.Println("No se conoce la instrucción:", instr.Nombre)
 			pcb.PC++
+
+		default:
+			logger.Debugf("Instrucción no reconocida: %s", instr.Nombre)
 		}
+
 		//falta init proc y dump memory
 
-		// 5. CHECK INTERRUPT
+		// 4. CHECK INTERRUPT
 		interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
 		if err != nil {
 			logger.Logger.Error("Error al verificar interrupción", "error", err)
@@ -181,12 +244,14 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		if interrumpido {
 			logger.Logger.Info("Proceso interrumpido por Kernel", "PID", pcb.PID)
 			logger.Infof("## Llega interrupción al puerto Interrupt")
-			notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC)
+			notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
 			return
 		}
 	}
 }
 
+// Creo que nunca se llama a manejarInstruccion
+/*
 func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 	var pcb utils.PCB
 	if err := json.NewDecoder(r.Body).Decode(&pcb); err != nil {
@@ -209,31 +274,32 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 	logger.Logger.Info("Instrucción recibida", "linea", linea)
 
 	instr := utils.Decode(linea)
+	fmt.Println("ENTRO A MANEJAR INSTRUCCION") //Prueba
 	utils.Execute(instr, pcb.PID, pcb.IP, pcb.Puerto, pcb.PC)
 
 	fmt.Fprintln(w, "Instrucción procesada correctamente")
 }
-
+*/
 func main() {
 
 	//para q cargue su ip y puerto al kernel
-	
+
 	go func() {
 		err := utils.HacerHandshakeConKernel("CPU", "127.0.0.1", 8004)
 		if err != nil {
 			logger.Logger.Error("No se pudo hacer handshake con el Kernel", "error", err)
 		}
 	}()
-	
+
 	if len(os.Args) < 2 {
 		log.Fatal("Debe pasar el ID de la CPU como argumento ")
 	}
 	idCPU = os.Args[1]
 
 	logger.InitLogger("DEBUG")
-	
+
 	config := utils.CargarConfig("cpu/config.json")
-	
+
 	puertoCPU = config.PuertoCPU
 	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
 
@@ -248,7 +314,7 @@ func main() {
 	http.Post("http://localhost:8001/handshake", "application/json", bytes.NewBuffer(jsonData))
 
 	http.HandleFunc("/handshake", manejarHandshake)
-	http.HandleFunc("/instruccion", manejarInstruccion)
+	// http.HandleFunc("/instruccion", manejarInstruccion) //Creo que nunca se usa //Prueba
 	http.HandleFunc("/exec", manejarExec)
 
 	fmt.Println("CPU escuchando en el puerto 8004...")

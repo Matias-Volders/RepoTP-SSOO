@@ -21,8 +21,6 @@ import (
 // Crear proceso inicial cuando arranca el Kernel
 // -----------------------------------------------------------------------------
 
-
-
 func CrearProcesoInicial(args []string) {
 	if len(args) < 3 {
 		log.Fatal("Se requieren 2 argumentos: [archivo_pseudocodigo] [tamanio_proceso]")
@@ -46,13 +44,11 @@ func CrearProcesoInicial(args []string) {
 	LogCreacionProceso(1)
 	CanalNew <- struct{}{}
 
-
 	log.Printf("Proceso inicial agregado a NEW: %+v (Archivo: %s, Tamaño: %d)", proceso, archivoAbs, tamanio)
 
 	// Enviarlo a Memoria
 	EnviarProcesoAMemoria(proceso.PID, tamanio, archivoAbs)
 }
-
 
 // -----------------------------------------------------------------------------
 // Crear proceso inicial cuando arranca el Kernel
@@ -660,11 +656,13 @@ Esta función va a:
 */
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
-		PID    int    `json:"pid"`
-		Motivo string `json:"motivo"`
-		PC     int    `json:"pc"`
-		CPU    string `json:"cpu"`    // nombre lógico o ID
-		Puerto string `json:"puerto"` // nuevo campo
+		PID         int    `json:"pid"`
+		Motivo      string `json:"motivo"`
+		PC          int    `json:"pc"`
+		CPU         string `json:"cpu"`    // nombre lógico o ID
+		Puerto      string `json:"puerto"` // nuevo campo
+		Dispositivo string `json:"dispositivo"`
+		Tiempo      int    `json:"tiempo"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&datos); err != nil {
@@ -675,7 +673,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Printf(" Recibido de CPU %s (puerto %s): PID=%d motivo=%s PC=%d\n", datos.CPU, datos.Puerto, datos.PID, datos.Motivo, datos.PC)
 
 	//claveCPU := r.RemoteAddr
-
+	fmt.Printf("El dispositivo es: %s y el tiempo es: %d.", datos.Dispositivo, datos.Tiempo) //Prueba
 	// al proceso le damos el id y el puerto
 
 	clave := fmt.Sprintf("%s:%s", datos.CPU, datos.Puerto)
@@ -696,15 +694,20 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 	case "IO", "I/O":
 		fmt.Printf("Entrando al Ioooooo")
-		proceso.CambiarEstado("BLOCKED")
-		ColaBlocked = append(ColaBlocked, proceso)
-		go EnviarIO(datos.PID, 2)
-		delete(ProcesosEnEjecucion, datos.CPU)
-		log.Printf("Proceso PID %d bloqueado por IO", datos.PID)
-		LogBloqueoIO(proceso.PID, globals.NombreIO)
-		CPUsDisponibles <- struct{}{}
+		//Hay que analizar si es el dispositivo adecuado
+		if datos.Dispositivo == globals.NombreIO {
+			proceso.CambiarEstado("BLOCKED")
+			ColaBlocked = append(ColaBlocked, proceso)
+			go EnviarIO(datos.PID, datos.Tiempo)
+			delete(ProcesosEnEjecucion, datos.CPU)
+			log.Printf("Proceso PID %d bloqueado por IO", datos.PID)
+			LogBloqueoIO(proceso.PID, globals.NombreIO)
+			CPUsDisponibles <- struct{}{}
 
-		go iniciarTimerSuspension(proceso)
+			go iniciarTimerSuspension(proceso)
+		} else {
+			log.Printf(" Error: Se intentó usar el dispositivo:%s, que no es el conectado:%s. ", datos.Dispositivo, globals.NombreIO)
+		}
 	case "YIELD", "NOOP", "NO_OP":
 		// Acá actualizamos el PC recibido
 		proceso.PC = datos.PC
@@ -716,24 +719,23 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		CPUsDisponibles <- struct{}{}
 
 	case "INIT_PROC":
-		
+
 		// Crear el nuevo PCB
 		pcb := CrearPCB(ObtenerSiguientePID(), "NEW")
-	
+
 		// Loguear la creación
 		LogSyscall(pcb.PID, "INIT_PROC")
 
-	
 		// Encolarlo
 		ColaNew = append(ColaNew, pcb)
 		LogCreacionProceso(pcb.PID)
 		CanalNew <- struct{}{}
-	
+
 		/*
-    		pcb := CrearPCB(datos.PID, "NEW")
-    		ColaNew = append(ColaNew, pcb)
-    		CanalNew <- struct{}{}
-    		log.Printf("## (%d) Se crea el proceso - Estado: NEW", pcb.PID)
+			pcb := CrearPCB(datos.PID, "NEW")
+			ColaNew = append(ColaNew, pcb)
+			CanalNew <- struct{}{}
+			log.Printf("## (%d) Se crea el proceso - Estado: NEW", pcb.PID)
 		*/
 	default: //FALTAN DEMAS INSTRUCCIONES (MAYBE)
 		log.Printf("Motivo desconocido recibido desde CPU: %s", datos.Motivo)
