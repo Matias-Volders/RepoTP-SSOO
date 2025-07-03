@@ -133,7 +133,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			}
 			*/
 			pcb.PC++
-			time.Sleep(5 * time.Second) // No usar timeSleep, a futuro cambiar
+			time.Sleep(3 * time.Second) // No usar timeSleep, a futuro cambiar
 			//Tengo que MANDAR
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC, nil)
 			//enviarAlKernel(data)

@@ -75,3 +75,6 @@ func LogMetricasEstado(pid int, metricas map[string]struct{ Count, Time int }) {
 	}
 	Logger.Info(msg)
 }
+func LogCambioEstado(pid int, anterior, actual string) {
+	Logger.Info(fmt.Sprintf("## (%d) Pasa del estado %s al estado %s", pid, anterior, actual))
+}

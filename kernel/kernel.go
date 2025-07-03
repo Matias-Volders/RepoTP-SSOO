@@ -56,6 +56,7 @@ func main() {
 	// 8️⃣ Registrar endpoints
 	http.HandleFunc("/handshake", utils.ManejarHandshake)
 	http.HandleFunc("/iniciar_proceso", utils.IniciarProcesoHandler)
+	http.HandleFunc("/init_lote", utils.IniciarLoteHandler)
 	http.HandleFunc("/io_finalizado", utils.IoFinalizadoHandler)
 	http.HandleFunc("/cpu_finalizo", utils.ProcesoDesdeCPUHandler)
 	http.HandleFunc("/interrumpir", utils.ManejarInterrupcion)
