@@ -1,0 +1,23 @@
+en utils, ella func execute del case del init_proc
+
+if len(instr.Operandos) < 2 {
+			logger.Logger.Error("INIT_PROC requiere 2 operandos: archivo y tamaño")
+			break
+		}
+	
+		archivo := instr.Operandos[0]
+		tamanio, err := strconv.Atoi(instr.Operandos[1])
+		if err != nil {
+			logger.Logger.Error("Tamaño inválido en INIT_PROC", "valor", instr.Operandos[1])
+			break
+		}
+	
+		// Notificar al Kernel para que cree el proceso
+		enviarAlKernel(map[string]interface{}{
+			"motivo":  "INIT_PROC",
+			"cpu":     ip,
+			"puerto":  strconv.Itoa(puerto),
+			"archivo": instr.Operandos[0],
+			"tamano":  tamanio,
+		})
+		
