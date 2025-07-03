@@ -15,10 +15,6 @@ import (
 	"time"
 
 	"github.com/sisoputnfrba/tp-golang/kernel/globals"
-
-
-	
-
 )
 
 // -----------------------------------------------------------------------------
@@ -47,6 +43,7 @@ func CrearProcesoInicial(args []string) {
 	// Crear PCB y agregarlo a la cola NEW
 	proceso := CrearPCB(1, "NEW")
 	ColaNew = append(ColaNew, proceso)
+	LogCreacionProceso(1)
 	CanalNew <- struct{}{}
 
 
@@ -122,9 +119,9 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		log.Printf("CPU registrada: %s (%s:%d)", idCPU, datos.IP, datos.Puerto)
 
 	case "IO":
+		globals.NombreIO = datos.NombreDispositivo
 		globals.IPIO = datos.IP
 		globals.PuertoIO = datos.Puerto
-		//globals.NombreIO = datos.NombreDispositivo
 		log.Printf("IO registrado: %s:%d", datos.IP, datos.Puerto)
 	}
 
@@ -209,6 +206,27 @@ var muProcesosEnEjecucion sync.Mutex
 var ColaSuspBlocked []*PCB // procesos suspendidos y bloqueados
 var ColaSuspReady []*PCB   // procesos suspendidos listos
 // -----------------------------------------------------------------------------
+// funcion cambiadora de estados
+// -----------------------------------------------------------------------------
+
+func (pcb *PCB) CambiarEstado(nuevoEstado string) {
+	ahora := time.Now()
+
+	// Si ya teníamos un estado anterior registrado, calculamos duración
+	if pcb.EstadoActual != "" {
+		duracion := ahora.Sub(pcb.InicioEstado).Milliseconds()
+		pcb.MetricasTiempo[pcb.EstadoActual] += int(duracion)
+	}
+
+	// Sumamos al contador de entradas al nuevo estado
+	pcb.MetricasContador[nuevoEstado] += 1
+
+	// Actualizamos estado actual y marca de inicio
+	pcb.EstadoActual = nuevoEstado
+	pcb.InicioEstado = ahora
+}
+
+// -----------------------------------------------------------------------------
 // Planificador de Largo Plazo: mueve procesos de NEW a READY automáticamente
 // -----------------------------------------------------------------------------
 
@@ -224,7 +242,7 @@ func PlanificadorLargoPlazo() {
 		ColaNew = ColaNew[1:]
 
 		// Cambiamos su estado a READY
-		proceso.EstadoActual = "READY"
+		proceso.CambiarEstado("READY")
 
 		// Agregamos el proceso a la cola READY
 		ColaReady = append(ColaReady, proceso)
@@ -292,12 +310,12 @@ func PlanificadorCortoPlazo() {
 
 func planificarFIFO() {
 	<-CPUsDisponibles
-	fmt.Println("⚙️ Ejecutando planificación FIFO")
+	fmt.Println(" Ejecutando planificación FIFO")
 
 	muColaReady.Lock()
 	if len(ColaReady) == 0 {
 		muColaReady.Unlock()
-		fmt.Println("🚫 ColaReady vacía")
+		fmt.Println(" ColaReady vacía")
 		return
 	}
 	proceso := ColaReady[0]
@@ -305,7 +323,7 @@ func planificarFIFO() {
 	muColaReady.Unlock()
 
 	if proceso.EstadoActual != "READY" {
-		fmt.Printf("⚠️ Proceso PID %d no esta READY, esta en %s\n", proceso.PID, proceso.EstadoActual)
+		fmt.Printf(" Proceso PID %d no esta READY, esta en %s\n", proceso.PID, proceso.EstadoActual)
 		return
 	}
 
@@ -321,7 +339,7 @@ func planificarFIFO() {
 		}
 
 		if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
-			proceso.EstadoActual = "RUNNING"
+			proceso.CambiarEstado("RUNNING")
 			log.Printf(" Proceso PID %d despachado a %s (%s:%d)", proceso.PID, id, cpu.IP, cpu.Puerto)
 		} else {
 			muColaReady.Lock()
@@ -368,7 +386,7 @@ func planificarSJF() {
 			}
 
 			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
-				proceso.EstadoActual = "RUNNING"
+				proceso.CambiarEstado("RUNNING")
 
 				log.Printf(" [SJF] PID %d despachado a CPU %s:%d con estimación %.2f", proceso.PID, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
 			} else {
@@ -394,6 +412,7 @@ func planificarSRT() {
 
 			if mejorEnReady != nil && mejorEnReady.EstimadoRafaga < procesoEnCPU.EstimadoRafaga {
 				log.Printf(" Desalojando CPU %s: PID %d por PID %d", idCPU, procesoEnCPU.PID, mejorEnReady.PID)
+				LogDesalojoSJF(procesoEnCPU.PID)
 				EnviarInterrupcionCPU(idCPU)
 			}
 		}
@@ -427,7 +446,7 @@ func planificarSRT() {
 			}
 
 			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
-				proceso.EstadoActual = "RUNNING"
+				proceso.CambiarEstado("RUNNING")
 				log.Printf(" [SRT] PID %d despachado a CPU %s:%d con estimación %.2f", proceso.PID, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
 
 			} else {
@@ -549,13 +568,13 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("📩 Recibido FIN de IO para PID %d", data.PID)
+	log.Printf(" Recibido FIN de IO para PID %d", data.PID)
 
 	// 1️⃣ Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
 	for i, p := range ColaSuspBlocked {
 		if p.PID == data.PID {
 			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
-			p.EstadoActual = "SUSP_READY"
+			p.CambiarEstado("SUSP_READY")
 			ColaSuspReady = append(ColaSuspReady, p)
 			log.Printf("🔁 PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
 
@@ -570,11 +589,11 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	for i, p := range ColaBlocked {
 		if p.PID == data.PID {
 			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
-			p.EstadoActual = "READY"
+			p.CambiarEstado("READY")
 			ColaReady = append(ColaReady, p)
-			log.Printf("✅ PID %d pasó de BLOCKED a READY", p.PID)
+			LogFinIO(p.PID)
 
-			// 🔴 Cancelar timer de suspensión si estaba corriendo
+			// Cancelar timer de suspensión si estaba corriendo
 			if p.CancelarSuspension != nil {
 				close(p.CancelarSuspension)
 				p.CancelarSuspension = nil
@@ -587,7 +606,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	log.Printf("❌ PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
+	log.Printf("PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
 	w.WriteHeader(http.StatusNotFound)
 }
 
@@ -670,29 +689,30 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 	switch datos.Motivo {
 	case "EXIT":
-		proceso.EstadoActual = "EXIT"
+		proceso.CambiarEstado("EXIT")
 		delete(ProcesosEnEjecucion, datos.CPU)
-		log.Printf("Proceso PID %d finalizó", datos.PID)
+		LogFinProceso(proceso.PID)
 		CPUsDisponibles <- struct{}{}
 
 	case "IO", "I/O":
 		fmt.Printf("Entrando al Ioooooo")
-		proceso.EstadoActual = "BLOCKED"
+		proceso.CambiarEstado("BLOCKED")
 		ColaBlocked = append(ColaBlocked, proceso)
 		go EnviarIO(datos.PID, 2)
 		delete(ProcesosEnEjecucion, datos.CPU)
 		log.Printf("Proceso PID %d bloqueado por IO", datos.PID)
+		LogBloqueoIO(proceso.PID, globals.NombreIO)
 		CPUsDisponibles <- struct{}{}
 
 		go iniciarTimerSuspension(proceso)
 	case "YIELD", "NOOP", "NO_OP":
 		// Acá actualizamos el PC recibido
 		proceso.PC = datos.PC
-		proceso.EstadoActual = "READY"
+		proceso.CambiarEstado("READY")
 		ColaReady = append(ColaReady, proceso)
 		//delete(ProcesosEnEjecucion, datos.CPU)
 		CanalReady <- struct{}{}
-		log.Printf("↩️ Proceso PID %d devuelto a READY con nuevo PC = %d", datos.PID, datos.PC)
+		log.Printf(" Proceso PID %d devuelto a READY con nuevo PC = %d", datos.PID, datos.PC)
 		CPUsDisponibles <- struct{}{}
 
 	case "INIT_PROC":
@@ -701,13 +721,20 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		pcb := CrearPCB(ObtenerSiguientePID(), "NEW")
 	
 		// Loguear la creación
-		log.Printf("## (%d) Se crea el proceso - Estado: NEW", pcb.PID)
+		LogSyscall(pcb.PID, "INIT_PROC")
+
 	
 		// Encolarlo
 		ColaNew = append(ColaNew, pcb)
+		LogCreacionProceso(pcb.PID)
 		CanalNew <- struct{}{}
 	
-
+		/*
+    		pcb := CrearPCB(datos.PID, "NEW")
+    		ColaNew = append(ColaNew, pcb)
+    		CanalNew <- struct{}{}
+    		log.Printf("## (%d) Se crea el proceso - Estado: NEW", pcb.PID)
+		*/
 	default: //FALTAN DEMAS INSTRUCCIONES (MAYBE)
 		log.Printf("Motivo desconocido recibido desde CPU: %s", datos.Motivo)
 	}
@@ -748,15 +775,15 @@ func iniciarTimerSuspension(p *PCB) {
 	go func() {
 		select {
 		case <-timer.C:
-			// ⏱ Timer terminó → suspender si sigue en BLOCKED
+			// Timer terminó → suspender si sigue en BLOCKED
 			for i, pcb := range ColaBlocked {
 				if pcb.PID == p.PID && pcb.EstadoActual == "BLOCKED" {
 					// Sacar de BLOCKED
 					ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
-					pcb.EstadoActual = "SUSP_BLOCKED"
+					pcb.CambiarEstado("SUSP_BLOCKED")
 					ColaSuspBlocked = append(ColaSuspBlocked, pcb)
 
-					log.Printf("🧊 Proceso PID %d pasó a SUSP. BLOCKED (timeout)", pcb.PID)
+					log.Printf(" Proceso PID %d pasó a SUSP. BLOCKED (timeout)", pcb.PID)
 
 					// Mover a swap
 					go NotificarSuspensionAMemoria(pcb)
@@ -768,8 +795,8 @@ func iniciarTimerSuspension(p *PCB) {
 			}
 
 		case <-p.CancelarSuspension:
-			// 🚫 El IO terminó antes → no suspender
-			log.Printf("⏹ Timer de suspensión cancelado para PID %d", p.PID)
+			// El IO terminó antes → no suspender
+			log.Printf(" Timer de suspensión cancelado para PID %d", p.PID)
 			timer.Stop()
 			return
 		}
@@ -782,38 +809,38 @@ func NotificarSuspensionAMemoria(p *PCB) {
 	body, _ := json.Marshal(map[string]int{"pid": p.PID})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
 	if err != nil {
-		log.Printf("❌ Error al notificar suspensión a Memoria: %v", err)
+		log.Printf(" Error al notificar suspensión a Memoria: %v", err)
 		return
 	}
 	defer resp.Body.Close()
 
-	log.Printf("📤 Se notificó a Memoria la suspensión del PID %d", p.PID)
+	log.Printf(" Se notificó a Memoria la suspensión del PID %d", p.PID)
 }
 
 func VerificarAdmisiones() {
-	// 🔼 Primero SUSP.READY
+	//  Primero SUSP.READY
 	for len(ColaSuspReady) > 0 && HayMemoriaDisponible() {
 		p := ColaSuspReady[0]
 		ColaSuspReady = ColaSuspReady[1:]
 
 		if TraerDeSwapAMemoria(p) {
-			p.EstadoActual = "READY"
+			p.CambiarEstado("READY")
 			ColaReady = append(ColaReady, p)
 			CanalReady <- struct{}{}
-			log.Printf("✅ Proceso PID %d volvió a memoria (de SUSP.READY)", p.PID)
+			log.Printf(" Proceso PID %d volvió a memoria (de SUSP.READY)", p.PID)
 		}
 	}
 
-	// 🔽 Luego NEW (si no hay SUSP.READY)
+	//  Luego NEW (si no hay SUSP.READY)
 	for len(ColaNew) > 0 && HayMemoriaDisponible() && len(ColaSuspReady) == 0 {
 		p := ColaNew[0]
 		ColaNew = ColaNew[1:]
 
 		if CargarEnMemoria(p) {
-			p.EstadoActual = "READY"
+			p.CambiarEstado("READY")
 			ColaReady = append(ColaReady, p)
 			CanalReady <- struct{}{}
-			log.Printf("🚀 Proceso PID %d ingresó desde NEW", p.PID)
+			log.Printf(" Proceso PID %d ingresó desde NEW", p.PID)
 		}
 	}
 }
@@ -825,7 +852,7 @@ func HayMemoriaDisponible() bool {
 	// Realizar la solicitud GET
 	resp, err := http.Get(url)
 	if err != nil {
-		log.Printf("❌ Error al consultar disponibilidad de memoria: %v", err)
+		log.Printf(" Error al consultar disponibilidad de memoria: %v", err)
 		// Por precaución, asumimos que no hay memoria
 		return false
 	}
@@ -837,11 +864,11 @@ func HayMemoriaDisponible() bool {
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&resultado); err != nil {
-		log.Printf("❌ Error al decodificar respuesta de Memoria: %v", err)
+		log.Printf(" Error al decodificar respuesta de Memoria: %v", err)
 		return false
 	}
 
-	log.Printf("🔍 Memoria disponible: %v", resultado.Disponible)
+	log.Printf(" Memoria disponible: %v", resultado.Disponible)
 	return resultado.Disponible
 }
 
@@ -851,7 +878,7 @@ func TraerDeSwapAMemoria(p *PCB) bool {
 	body, _ := json.Marshal(map[string]int{"pid": p.PID})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
 	if err != nil {
-		log.Printf("❌ Error al traer proceso PID %d de SWAP: %v", p.PID, err)
+		log.Printf("Error al traer proceso PID %d de SWAP: %v", p.PID, err)
 		return false
 	}
 	defer resp.Body.Close()
@@ -865,7 +892,7 @@ func CargarEnMemoria(p *PCB) bool {
 	body, _ := json.Marshal(map[string]int{"pid": p.PID})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
 	if err != nil {
-		log.Printf("❌ Error al pedir cargar proceso PID %d: %v", p.PID, err)
+		log.Printf(" Error al pedir cargar proceso PID %d: %v", p.PID, err)
 		return false
 	}
 	defer resp.Body.Close()

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sisoputnfrba/tp-golang/kernel/globals"
 	"github.com/sisoputnfrba/tp-golang/kernel/utils"
+	
 )
 
 func main() {
@@ -24,11 +25,11 @@ func main() {
 				val = strings.TrimSpace(strings.ToUpper(val))
 				fmt.Println("este es el val ", val)
 				rutaConfig = fmt.Sprintf("kernel/configs/config%s.json", val)
-				fmt.Printf("✅ Usando archivo de configuración específico: %s\n", rutaConfig)
+				fmt.Printf(" Usando archivo de configuración específico: %s\n", rutaConfig)
 			}
 		}
 	} else {
-		fmt.Println("⚠️ No se pasó --algoritmo. Usando kernel/config.json por defecto.")
+		fmt.Println(" No se pasó --algoritmo. Usando kernel/config.json por defecto.")
 	}
 
 	// 3️⃣ Cargar la config elegida
@@ -36,14 +37,14 @@ func main() {
 	globals.ConfigGlobal = config
 
 	// 4️⃣ Mostrar datos clave de la config cargada
-	log.Printf("✅ Configuración cargada:")
+	log.Printf(" Configuración cargada:")
 	log.Printf("  - Algoritmo elegido: %s", globals.ConfigGlobal.SchedulerAlgorithm)
 	log.Printf("  - IP Memoria: %s", globals.ConfigGlobal.IPMemoria)
 	log.Printf("  - Puerto Memoria: %d", globals.ConfigGlobal.PuertoMemoria)
 
 	// 5️⃣ Inicializar logger
-	InitLogger(globals.ConfigGlobal.LogLevel)
-	Logger.Info("Kernel iniciado correctamente")
+	utils.InitLogger(globals.ConfigGlobal.LogLevel)
+	utils.Logger.Info("Kernel iniciado correctamente")
 
 	// 6️⃣ Hacer Handshake con Memoria
 	utils.HacerHandshake("Memoria", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
@@ -61,26 +62,26 @@ func main() {
 
 	// 9️⃣ Levantar servidor HTTP
 	go func() {
-		Logger.Info(fmt.Sprintf("Kernel escuchando en puerto %d", globals.ConfigGlobal.PuertoKernel))
+		utils.Logger.Info(fmt.Sprintf("Kernel escuchando en puerto %d", globals.ConfigGlobal.PuertoKernel))
 		err := http.ListenAndServe(fmt.Sprintf(":%d", globals.ConfigGlobal.PuertoKernel), nil)
 		if err != nil {
-			Logger.Error("❌ No se pudo iniciar el servidor HTTP", "error", err)
+			utils.Logger.Error(" No se pudo iniciar el servidor HTTP", "error", err)
 			log.Fatal("No se pudo iniciar el servidor HTTP:", err)
 		}
 	}()
 
 	// 🔟 Crear Proceso Inicial
-	Logger.Info("Memoria conectada. Creando proceso inicial...")
+	utils.Logger.Info("Memoria conectada. Creando proceso inicial...")
 	utils.CrearProcesoInicial(os.Args)
 
 	fmt.Println("Presioná ENTER para iniciar el Planificador de Largo Plazo...")
 	bufio.NewReader(os.Stdin).ReadString('\n')
 
-	// 🔥 Iniciar planificadores
-	Logger.Info("Iniciando planificadores")
+	//  Iniciar planificadores
+	utils.Logger.Info("Iniciando planificadores")
 	go utils.PlanificadorLargoPlazo()
 	go utils.PlanificadorCortoPlazo()
 
-	// ✅ Mantener main vivo
+	//  Mantener main vivo
 	select {}
 }
