@@ -158,6 +158,7 @@ func iniciarProcesamientoIO() {
 				tiempoRestante -= 10
 				if tiempoRestante <= 0 {
 					log.Printf("✅ ## PID: %d - Fin de IO", pidActual)
+					utils.Logger.Info(fmt.Sprintf("## PID: %d - Fin de IO", pidActual))
 					notificarFinIO(pidActual)
 					procesando = false
 					select {
@@ -171,6 +172,7 @@ func iniciarProcesamientoIO() {
 				pidActual = actual.PID
 				tiempoRestante = actual.Tiempo
 				log.Printf("⏳ ## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo)
+				utils.Logger.Info(fmt.Sprintf("## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo))
 				procesando = true
 			}
 		}
@@ -180,7 +182,7 @@ func iniciarProcesamientoIO() {
 func notificarFinIO(pid int) {
 	body := map[string]int{"pid": pid}
 	jsonData, _ := json.Marshal(body)
-	resp, err := http.Post("http://localhost:8001/fin_io", "application/json", bytes.NewBuffer(jsonData))
+	resp, err := http.Post("http://localhost:8001/io_finalizado", "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		log.Printf("Error notificando al Kernel: %v", err)
 	} else {
@@ -200,6 +202,7 @@ func main() {
 	nombreIO := os.Args[1] //a arreglar
 
 	globals.ConfigGlobal = utils.CargarConfig("io/config.json")
+	utils.InitLogger(globals.ConfigGlobal.LogLevel)
 
 	http.HandleFunc("/handshake", manejarHandshake)
 	http.HandleFunc("/io", manejarOperacionIO)
