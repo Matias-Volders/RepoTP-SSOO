@@ -16,11 +16,10 @@ type Config struct {
 var ConfigGlobal Config
 
 var MemoriaListo = make(chan struct{}) //canal para desbloquear el proceso inicial
-var IPCPU string
-var PuertoCPU int
+// var IPCPU string
+// var PuertoCPU int
 var IPIO string
 var PuertoIO int
-var NombreIO string
 
 type DispositivoIO struct {
 	IP     string
@@ -28,6 +27,11 @@ type DispositivoIO struct {
 }
 
 var IOSRegistrados = make(map[string]DispositivoIO)
+
+func IORegistrado(nombre string) bool {
+	_, ok := IOSRegistrados[nombre]
+	return ok
+}
 
 type CPURegistrada struct {
 	IP     string

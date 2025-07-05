@@ -1,8 +1,9 @@
 package utils
 
 import (
-	"github.com/sisoputnfrba/tp-golang/kernel/globals"
 	"time"
+
+	"github.com/sisoputnfrba/tp-golang/kernel/globals"
 )
 
 type PCB struct {
@@ -13,13 +14,14 @@ type PCB struct {
 	EstimadoRafaga     float64 `json:"estimado_rafaga"`
 	IP                 string
 	Puerto             int
+	Archivo            string
+	Tamanio            int
 	CancelarSuspension chan struct{} `json:"-"`
-	
-	MetricasContador   map[string]int	// Estado -> cantidad de veces
-	MetricasTiempo     map[string]int	// Estado -> tiempo acumulado en ms
-	InicioEstado       time.Time
 
-	}
+	MetricasContador map[string]int // Estado -> cantidad de veces
+	MetricasTiempo   map[string]int // Estado -> tiempo acumulado en ms
+	InicioEstado     time.Time
+}
 
 // Crea un proceso con los datos necesarios
 func CrearPCB(pid int, estado string) *PCB {
@@ -34,6 +36,24 @@ func CrearPCB(pid int, estado string) *PCB {
 	}
 }
 
+// Crea un PCB con todos los datos necesarios para INIT_PROC
+func CrearPCBConDatos(pid int, estado, archivo string, tamanio int) *PCB {
+	return &PCB{
+		PID:                pid,
+		PC:                 0,
+		EstadoActual:       estado,
+		Archivo:            archivo,
+		Tamanio:            tamanio,
+		TiempoUsado:        0,
+		EstimadoRafaga:     globals.ConfigGlobal.InitialEstimate,
+		IP:                 "",
+		Puerto:             0,
+		CancelarSuspension: make(chan struct{}),
+		MetricasContador:   make(map[string]int),
+		MetricasTiempo:     make(map[string]int),
+		InicioEstado:       time.Now(),
+	}
+}
 
 // Proceso que se le va a enviar a memoria para que nos responda si puede iniciarlo o lo pone en la cola
 type ProcesoParaMemoria struct {

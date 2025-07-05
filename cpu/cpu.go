@@ -81,9 +81,10 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 	for {
 		// 1. FETCH
 		logger.Infof("## PID: %d - FETCH - Program Counter: %d", pcb.PID, pcb.PC)
+		fmt.Printf("[CPU] --> Solicitando instrucción para PID=%d, PC=%d\n", pcb.PID, pcb.PC)
 		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
 		if err != nil {
-			logger.Logger.Error("Error al hacer fetch a Memoria", "error", err)
+			logger.Logger.Error("Fetch falló", "PID", pcb.PID, "PC", pcb.PC, "error", err)
 			http.Error(w, "Error en fetch", http.StatusInternalServerError)
 			return
 		}
@@ -145,22 +146,9 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 				logger.Debugf("Instrucción IO sin operandos")
 				return
 			}
-
-			/*
-				data := map[string]interface{}{
-					"pid":         pid,
-					"ip":          ip,
-					"puerto":      puerto,
-					"pc":          pc,
-					"motivo":      "IO",
-					"dispositivo": dispositivo,
-					"tiempo":      tiempo,
-				}
-			*/
 			pcb.PC++
-			// Tengo que MANDAR
 			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC, instr.Operandos)
-			//enviarAlKernel(data)
+
 			//return
 
 		case "READ":
@@ -230,6 +218,32 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			fmt.Println("No se conoce la instrucción:", instr.Nombre)
 			pcb.PC++
 
+		case "DUMP":
+			pcb.PC++
+			notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil)
+		case "INIT_PROC":
+			if len(instr.Operandos) < 2 {
+				logger.Logger.Error("INIT_PROC mal formada", "operandos", instr.Operandos)
+				break
+			}
+
+			archivo := instr.Operandos[0]
+			tamanio := instr.Operandos[1]
+
+			// Log informativo (sin PID, todavía no existe)
+			logger.Infof("Solicitando creación de proceso: INIT_PROC archivo=%s tamaño=%s", archivo, tamanio)
+
+			// Armar JSON para el endpoint nuevo del Kernel
+			data := map[string]interface{}{
+				"archivo": archivo,
+				"tamanio": tamanio,
+			}
+
+			url := "http://127.0.0.1:8001/creando_con_init_proc"
+			jsonData, _ := json.Marshal(data)
+			http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+
+			pcb.PC++
 		default:
 			logger.Debugf("Instrucción no reconocida: %s", instr.Nombre)
 		}
@@ -322,4 +336,6 @@ func main() {
 	if err != nil {
 		log.Fatal("No se pudo iniciar el servidor CPU: ", err)
 	}
+	//  Mantener main vivo
+	select {}
 }

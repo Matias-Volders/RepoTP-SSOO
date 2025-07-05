@@ -115,10 +115,11 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		log.Printf("CPU registrada: %s (%s:%d)", idCPU, datos.IP, datos.Puerto)
 
 	case "IO":
-		globals.NombreIO = datos.NombreDispositivo
-		globals.IPIO = datos.IP
-		globals.PuertoIO = datos.Puerto
-		log.Printf("IO registrado: %s:%d", datos.IP, datos.Puerto)
+		globals.IOSRegistrados[datos.NombreDispositivo] = globals.DispositivoIO{
+			IP:     datos.IP,
+			Puerto: datos.Puerto,
+		}
+		log.Printf(" IO registrado: %s (%s:%d)", datos.NombreDispositivo, datos.IP, datos.Puerto)
 	}
 
 	fmt.Fprintln(w, "Hola, soy el Kernel")
@@ -150,36 +151,36 @@ func IniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "Proceso creado y listo en READY")
 }
 
-//PARA PRUEBA---------------------------------------------------------------------
+// PARA PRUEBA---------------------------------------------------------------------
 func IniciarLoteHandler(w http.ResponseWriter, r *http.Request) {
-    var datos struct {
-        Procesos []struct {
-            Archivo string `json:"archivo"`
-            Tamanio int    `json:"tamanio"`
-        } `json:"procesos"`
-    }
+	var datos struct {
+		Procesos []struct {
+			Archivo string `json:"archivo"`
+			Tamanio int    `json:"tamanio"`
+		} `json:"procesos"`
+	}
 
-    if err := json.NewDecoder(r.Body).Decode(&datos); err != nil {
-        http.Error(w, "JSON inválido", http.StatusBadRequest)
-        return
-    }
+	if err := json.NewDecoder(r.Body).Decode(&datos); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
 
-    for _, proc := range datos.Procesos {
-        pid := ObtenerSiguientePID()
-        pcb := CrearPCB(pid, "NEW")
-        ColaNew = append(ColaNew, pcb)
-        LogSyscall(pcb.PID, "INIT_PROC")
-        LogCreacionProceso(pcb.PID)
-        CanalNew <- struct{}{}
+	for _, proc := range datos.Procesos {
+		pid := ObtenerSiguientePID()
+		pcb := CrearPCB(pid, "NEW")
+		ColaNew = append(ColaNew, pcb)
+		LogSyscall(pcb.PID, "INIT_PROC")
+		LogCreacionProceso(pcb.PID)
+		CanalNew <- struct{}{}
 
-        EnviarProcesoAMemoria(pid, proc.Tamanio, proc.Archivo)
-    }
+		EnviarProcesoAMemoria(pid, proc.Tamanio, proc.Archivo)
+	}
 
-    w.WriteHeader(http.StatusCreated)
-    fmt.Fprintln(w, "✔️ Procesos en lote inicializados")
+	w.WriteHeader(http.StatusCreated)
+	fmt.Fprintln(w, "✔️ Procesos en lote inicializados")
 }
-//PARA PRUEBA---------------------------------------------------------------------
 
+//PARA PRUEBA---------------------------------------------------------------------
 
 func EnviarProcesoAMemoria(pid int, tamanio int, archivo string) {
 	// Crear la estructura esperada por Memoria
@@ -224,6 +225,7 @@ func EnviarProcesoAMemoria(pid int, tamanio int, archivo string) {
 var ColaNew []*PCB
 var ColaReady []*PCB
 var ColaBlocked []*PCB
+var ColasBlockedPorDispositivo = make(map[string][]*PCB)
 var CanalReady = make(chan struct{}, 100) // buffer con capacidad 100
 var CanalNew = make(chan struct{}, 100)   // buffer con capacidad 100
 var CPUsDisponibles = make(chan struct{}, 100)
@@ -239,12 +241,12 @@ var ColaSuspReady []*PCB   // procesos suspendidos listos
 
 func (pcb *PCB) CambiarEstado(nuevoEstado string) {
 	if pcb.EstadoActual == "EXIT" {
-		fmt.Printf("⚠️ CambiarEstado ignorado para PID %d: ya está en EXIT\n", pcb.PID)
+		fmt.Printf(" CambiarEstado ignorado para PID %d: ya está en EXIT\n", pcb.PID)
 		return
 	}
 
 	if pcb.EstadoActual == nuevoEstado {
-		fmt.Printf("⚠️ CambiarEstado ignorado para PID %d: ya está en %s\n", pcb.PID, nuevoEstado)
+		fmt.Printf(" CambiarEstado ignorado para PID %d: ya está en %s\n", pcb.PID, nuevoEstado)
 		return
 	}
 
@@ -266,12 +268,28 @@ func (pcb *PCB) CambiarEstado(nuevoEstado string) {
 // -----------------------------------------------------------------------------
 // Planificador de Largo Plazo: mueve procesos de NEW a READY automáticamente
 // -----------------------------------------------------------------------------
+var NotificarPlanificacionLargoPlazo = make(chan struct{}, 1)
+var mutexNew sync.Mutex
 
 func PlanificadorLargoPlazo() {
 	for {
+		mutexNew.Lock()
+		switch globals.ConfigGlobal.ReadyIngressAlgorithm {
+		case "FIFO":
+			ejecutarFIFO()
+		/*case "PMCP":
+		ejecutarPMCP()*/
+		default:
+			log.Printf("Algoritmo de largo plazo inválido: %s", globals.ConfigGlobal.ReadyIngressAlgorithm)
+		}
+		mutexNew.Unlock()
+	}
+}
+
+func ejecutarFIFO() {
+	for {
 		fmt.Printf(" Señal recibida en CanalNew1")
 		<-CanalNew
-		fmt.Printf(" Señal recibida en CanalNew2")
 		// Tomamos el primer proceso de la cola NEW
 		proceso := ColaNew[0]
 
@@ -284,7 +302,7 @@ func PlanificadorLargoPlazo() {
 			ColaReady = append(ColaReady, proceso)
 			CanalReady <- struct{}{}
 		} else {
-			fmt.Printf("⚠️ PlanificadorLargoPlazo: PID %d está en EXIT, no se encola a READY.\n", proceso.PID)
+			fmt.Printf(" PlanificadorLargoPlazo: PID %d está en EXIT, no se encola a READY.\n", proceso.PID)
 		}
 
 		// Agregamos el proceso a la cola READY
@@ -333,13 +351,18 @@ func DespacharProcesoACPU(pcb *PCB, ip string, puerto int) bool {
 	return true
 }
 
+// -------------------------------------------
+// --------------------CORTO PLAZO---------------
+// -------------------------------------------
 func PlanificadorCortoPlazo() {
+	fmt.Println("🌀 Planificador Corto Plazo INICIADO") // 🔍 VERIFICACIÓN
 	for {
 		<-CanalReady
-		log.Printf("Señal de nuevo proceso en READY")
+		log.Printf("🟢 Señal recibida en CanalReady (PlanificadorCortoPlazo)")
 
 		switch globals.ConfigGlobal.SchedulerAlgorithm {
 		case "FIFO":
+			fmt.Println("➡ Entrando a planificarFIFO desde Corto Plazo") // 🔍 VERIFICACIÓN
 			go planificarFIFO()
 		case "SJF":
 			go planificarSJF()
@@ -366,21 +389,25 @@ func planificarFIFO() {
 			proceso = candidato
 			break
 		}
-		fmt.Printf("⚠️ planificarFIFO: removiendo PID %d en estado %s\n", candidato.PID, candidato.EstadoActual)
+		fmt.Printf(" planificarFIFO: removiendo PID %d en estado %s\n", candidato.PID, candidato.EstadoActual)
 	}
 	muColaReady.Unlock()
 
 	if proceso == nil {
-		fmt.Println("⚠️ ColaReady vacía o sin procesos válidos")
+		fmt.Println(" ColaReady vacía o sin procesos válidos")
 		CPUsDisponibles <- struct{}{}
 		return
 	}
 
 	for id, cpu := range globals.CPUsConectadas {
 		muProcesosEnEjecucion.Lock()
-		_, enUso := ProcesosEnEjecucion[strconv.Itoa(cpu.Puerto)]
+		clave := fmt.Sprintf("%s:%d", cpu.IP, cpu.Puerto)
+		_, enUso := ProcesosEnEjecucion[clave]
+
+		//_, enUso := ProcesosEnEjecucion[strconv.Itoa(cpu.Puerto)]
 		if !enUso {
-			ProcesosEnEjecucion[strconv.Itoa(cpu.Puerto)] = proceso
+			clave := fmt.Sprintf("%s:%d", cpu.IP, cpu.Puerto)
+			ProcesosEnEjecucion[clave] = proceso
 		}
 		muProcesosEnEjecucion.Unlock()
 		if enUso {
@@ -415,7 +442,7 @@ func planificarSJF() {
 				proceso = candidato
 				break
 			}
-			fmt.Printf("⚠️ planificarSJF: removiendo PID %d en estado %s\n", candidato.PID, candidato.EstadoActual)
+			fmt.Printf(" planificarSJF: removiendo PID %d en estado %s\n", candidato.PID, candidato.EstadoActual)
 		}
 		muColaReady.Unlock()
 
@@ -478,7 +505,7 @@ func planificarSRT() {
 				proceso = candidato
 				break
 			}
-			fmt.Printf("⚠️ planificarSRT: removiendo PID %d en estado %s\n", candidato.PID, candidato.EstadoActual)
+			fmt.Printf(" planificarSRT: removiendo PID %d en estado %s\n", candidato.PID, candidato.EstadoActual)
 		}
 		muColaReady.Unlock()
 
@@ -553,17 +580,20 @@ func EnviarInterrupcionCPU(idCPU string) {
 // running-->blocked
 // -----------------------------------------------------------------------------
 
-func EnviarIO(pid int, tiempo int) {
+func EnviarIO(puerto string, ip string, dispositivo string, pid int, tiempo int) {
 	pedido := struct {
-		PID    int `json:"pid"`
-		Tiempo int `json:"tiempo"`
+		PID         int    `json:"pid"`
+		Dispositivo string `json:"dispositivo"`
+		Tiempo      int    `json:"tiempo"`
 	}{
-		PID:    pid,
-		Tiempo: tiempo,
+		PID:         pid,
+		Dispositivo: dispositivo,
+		Tiempo:      tiempo,
 	}
 
 	jsonData, _ := json.Marshal(pedido)
-	url := fmt.Sprintf("http://%s:%d/io", globals.IPIO, globals.PuertoIO)
+	//url := fmt.Sprintf("http://%s:%d/io", ip, puerto)
+	url := "http://127.0.0.1:8003/io"
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		log.Println("Error al enviar IO:", err)
@@ -571,43 +601,9 @@ func EnviarIO(pid int, tiempo int) {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
+
 	log.Printf("Respuesta de IO: %s", string(body))
 }
-
-// Handler para recibir la respuesta de IO cuando termina un proceso bloqueado
-/*
-func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
-
-	var data struct {
-		PID int `json:"pid"`
-	}
-
-	///// _ = json.NewDecoder(r.Body).Decode(&data)
-	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
-		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
-		return
-	}
-
-	log.Printf("Recibido FIN de IO para PID %d", data.PID)
-
-	w.WriteHeader(http.StatusOK)
-	// Buscar proceso en BLOCKED y pasarlo a READY
-
-	for i := range ColaBlocked {
-		if ColaBlocked[i].PID == data.PID {
-			pcb := ColaBlocked[i]
-			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
-			pcb.EstadoActual = "READY"
-			ColaReady = append(ColaReady, pcb)
-			CPUsDisponibles <- struct{}{}
-			CanalReady <- struct{}{}
-			log.Printf("Proceso PID %d desbloqueado y movido a READY", data.PID)
-			break
-		}
-	}
-
-}
-*/
 
 func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	var data struct {
@@ -621,29 +617,29 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf(" Recibido FIN de IO para PID %d", data.PID)
 
-	// 1️⃣ Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
+	// 1 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
 	for i, p := range ColaSuspBlocked {
 		if p.PID == data.PID {
 			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
 			p.CambiarEstado("SUSP_READY")
 			ColaSuspReady = append(ColaSuspReady, p)
-			log.Printf("🔁 PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
+			log.Printf(" PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
 
-			// 🚀 Intentar traerlo a memoria
+			//  Intentar traerlo a memoria
 			go VerificarAdmisiones()
 			w.WriteHeader(http.StatusOK)
 			return
 		}
 	}
 
-	// 2️⃣ Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
+	// 2 Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
 	for i, p := range ColaBlocked {
 		if p.PID == data.PID {
 			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
 
-			// ✅ Check importante
+			//  Check importante
 			if p.EstadoActual == "EXIT" {
-				fmt.Printf("⚠️ Handler IO: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
+				fmt.Printf(" Handler IO: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
 				w.WriteHeader(http.StatusOK)
 				return
 			}
@@ -659,7 +655,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			CanalReady <- struct{}{}
-			CPUsDisponibles <- struct{}{}
+			//CPUsDisponibles <- struct{}{} A CHEQUEAR
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -709,33 +705,30 @@ func CargarConfig(ruta string) globals.Config {
 	return config
 }
 
-/*
-Esta función va a:
-
-	Leer el PID y el motivo.
-	Buscar el PCB correspondiente.
-	Decidir la acción (EXIT, IO, etc.).
-	Actualizar colas/estados/logs.
-*/
+// -----------------------------------------------------------------------------
+// EJECUCION DE INSTRUCCIONES
+// -----------------------------------------------------------------------------
 
 func cleanCanalReady() {
-    for {
-        select {
-        case <-CanalReady:
-            // consumimos señales viejas
-        default:
-            return
-        }
-    }
+	for {
+		select {
+		case <-CanalReady:
+			// consumimos señales viejas
+		default:
+			return
+		}
+	}
 }
 
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
-		PID    int    `json:"pid"`
-		Motivo string `json:"motivo"`
-		PC     int    `json:"pc"`
-		CPU    string `json:"cpu"`    // nombre lógico o ID
-		Puerto string `json:"puerto"` // nuevo campo
+		PID         int    `json:"pid"`
+		Motivo      string `json:"motivo"`
+		PC          int    `json:"pc"`
+		CPU         string `json:"cpu"` // ID
+		Puerto      string `json:"puerto"`
+		Dispositivo string `json:"dispositivo"` // para IO
+		Tiempo      int    `json:"tiempo"`      // para IO
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&datos); err != nil {
@@ -745,12 +738,10 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 	fmt.Printf(" Recibido de CPU %s (puerto %s): PID=%d motivo=%s PC=%d\n", datos.CPU, datos.Puerto, datos.PID, datos.Motivo, datos.PC)
 
-	//claveCPU := r.RemoteAddr
-
-	// al proceso le damos el id y el puerto
-
-	clave := fmt.Sprintf("%s:%s", datos.CPU, datos.Puerto)
+	puertoInt, _ := strconv.Atoi(datos.Puerto)
+	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 	proceso := ProcesosEnEjecucion[clave]
+
 	log.Printf("Valor actual en mapa para clave '%s': %+v", datos.CPU, proceso)
 	if proceso == nil {
 		log.Printf("No se encontró el proceso en ejecución en CPU %s con PID %d", datos.CPU, datos.PID)
@@ -761,41 +752,54 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	switch datos.Motivo {
 	case "EXIT":
 		proceso.CambiarEstado("EXIT")
-	delete(ProcesosEnEjecucion, datos.CPU)
+		delete(ProcesosEnEjecucion, datos.CPU)
 
-	LogFinProceso(proceso.PID)
+		LogFinProceso(proceso.PID)
 
-	metricas := make(map[string]struct{ Count, Time int })
-	for estado, count := range proceso.MetricasContador {
-		metricas[estado] = struct{ Count, Time int }{
-			Count: count,
-			Time:  proceso.MetricasTiempo[estado],
+		metricas := make(map[string]struct{ Count, Time int })
+		for estado, count := range proceso.MetricasContador {
+			metricas[estado] = struct{ Count, Time int }{
+				Count: count,
+				Time:  proceso.MetricasTiempo[estado],
+			}
 		}
-	}
-	LogMetricasEstado(proceso.PID, metricas)
+		LogMetricasEstado(proceso.PID, metricas)
 
-	CPUsDisponibles <- struct{}{}
-	CanalReady <- struct{}{} // 👈 esto es necesario si hay procesos en cola
-	cleanCanalReady()        // opcional, si tenés casos de canales colgados
-
+		CPUsDisponibles <- struct{}{}
+		CanalReady <- struct{}{} //  esto es necesario si hay procesos en cola
+		cleanCanalReady()        // opcional, si tenés casos de canales colgados
 
 	case "IO", "I/O":
-		fmt.Printf("Entrando al Ioooooo")
+		// Validar que exista el dispositivo
+		if !globals.IORegistrado(datos.Dispositivo) {
+			log.Printf("Dispositivo IO inválido solicitado: %s", datos.Dispositivo)
+			proceso.CambiarEstado("EXIT")
+			LogFinProceso(proceso.PID)
+			delete(ProcesosEnEjecucion, datos.CPU)
+			CPUsDisponibles <- struct{}{}
+			return
+		}
+		// Cambiar a estado BLOQUEADO
 		proceso.CambiarEstado("BLOCKED")
-		ColaBlocked = append(ColaBlocked, proceso)
-		go EnviarIO(datos.PID, 2)
+		// Encolar en la cola específica del dispositivo
+		ColasBlockedPorDispositivo[datos.Dispositivo] = append(ColasBlockedPorDispositivo[datos.Dispositivo], proceso)
+		// Enviar al módulo IO
+		go EnviarIO(datos.Puerto, datos.CPU, datos.Dispositivo, datos.PID, datos.Tiempo)
+		// Loguear el motivo del bloqueo
+		log.Printf("Proceso PID %d bloqueado por IO %s", datos.PID, datos.Dispositivo)
+		LogBloqueoIO(proceso.PID, datos.Dispositivo)
+		// Limpiar proceso en ejecución
 		delete(ProcesosEnEjecucion, datos.CPU)
-		log.Printf("Proceso PID %d bloqueado por IO", datos.PID)
-		LogBloqueoIO(proceso.PID, globals.NombreIO)
 		CPUsDisponibles <- struct{}{}
-
+		// Iniciar timer de suspensión
 		go iniciarTimerSuspension(proceso)
+	//*/
 	case "YIELD", "NOOP", "NO_OP":
 		// Acá actualizamos el PC recibido
 		proceso.PC = datos.PC
 
 		if proceso.EstadoActual == "EXIT" {
-			fmt.Printf("⚠️ Handler CPU: PID %d ya está en EXIT, no se encola a READY.\n", proceso.PID)
+			fmt.Printf(" Handler CPU: PID %d ya está en EXIT, no se encola a READY.\n", proceso.PID)
 			return
 		}
 
@@ -806,30 +810,56 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		CanalReady <- struct{}{}
 		log.Printf(" Proceso PID %d devuelto a READY con nuevo PC = %d", datos.PID, datos.PC)
 		CPUsDisponibles <- struct{}{}
+	case "DUMP":
+		log.Printf(" Recibida syscall DUMP del PID %d", datos.PID)
+		LogSyscall(datos.PID, "DUMP")
+		//SolicitarDumpAMemoria()
 
-	case "INIT_PROC":
-
-		// Crear el nuevo PCB
-		pcb := CrearPCB(ObtenerSiguientePID(), "NEW")
-
-		// Loguear la creación
-		LogSyscall(pcb.PID, "INIT_PROC")
-
-		// Encolarlo
-		ColaNew = append(ColaNew, pcb)
-		LogCreacionProceso(pcb.PID)
-		CanalNew <- struct{}{}
-
-		/*
-			pcb := CrearPCB(datos.PID, "NEW")
-			ColaNew = append(ColaNew, pcb)
-			CanalNew <- struct{}{}
-			log.Printf("## (%d) Se crea el proceso - Estado: NEW", pcb.PID)
-		*/
+		// El proceso sigue en READY
+		proceso.PC = datos.PC
+		proceso.CambiarEstado("READY")
+		ColaReady = append(ColaReady, proceso)
+		CanalReady <- struct{}{}
+		CPUsDisponibles <- struct{}{}
 	default: //FALTAN DEMAS INSTRUCCIONES (MAYBE)
 		log.Printf("Motivo desconocido recibido desde CPU: %s", datos.Motivo)
 	}
 
+	w.WriteHeader(http.StatusOK)
+}
+
+func SolicitarDumpAMemoria() {
+	url := fmt.Sprintf("http://%s:%d/dump", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
+	resp, err := http.Post(url, "application/json", nil)
+	if err != nil {
+		log.Printf(" Error al pedir dump a Memoria: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+	log.Printf(" Dump solicitado a Memoria")
+}
+
+func ManejarInitProc(w http.ResponseWriter, r *http.Request) {
+	var datosMap map[string]interface{}
+	if err := json.NewDecoder(r.Body).Decode(&datosMap); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+
+	archivo := fmt.Sprintf("%v", datosMap["archivo"])
+	tamStr := fmt.Sprintf("%v", datosMap["tamanio"])
+	tamanio, err := strconv.Atoi(tamStr)
+	if err != nil {
+		http.Error(w, "Tamaño inválido", http.StatusBadRequest)
+		return
+	}
+	// Crear el nuevo PCB
+	pcb := CrearPCBConDatos(ObtenerSiguientePID(), "NEW", archivo, tamanio)
+	// Logs obligatorios
+	LogSyscall(pcb.PID, "INIT_PROC")
+	ColaNew = append(ColaNew, pcb)
+	LogCreacionProceso(pcb.PID)
+	CanalNew <- struct{}{}
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -906,6 +936,7 @@ func NotificarSuspensionAMemoria(p *PCB) {
 	defer resp.Body.Close()
 
 	log.Printf(" Se notificó a Memoria la suspensión del PID %d", p.PID)
+
 }
 
 func VerificarAdmisiones() {
@@ -917,7 +948,7 @@ func VerificarAdmisiones() {
 		if TraerDeSwapAMemoria(p) {
 
 			if p.EstadoActual == "EXIT" {
-				fmt.Printf("⚠️ VerificarAdmisiones: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
+				fmt.Printf(" VerificarAdmisiones: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
 				continue
 			}
 
@@ -937,7 +968,7 @@ func VerificarAdmisiones() {
 		if CargarEnMemoria(p) {
 
 			if p.EstadoActual == "EXIT" {
-				fmt.Printf("⚠️ VerificarAdmisiones: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
+				fmt.Printf(" VerificarAdmisiones: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
 				continue
 			}
 

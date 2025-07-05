@@ -19,6 +19,7 @@ type FetchResponse struct {
 }
 
 func FetchInstruction(pid int, pc int, memoriaURL string) (string, error) {
+	fmt.Printf("[DEBUG FETCH] Llamando a %s/fetch con PID=%d, PC=%d\n", memoriaURL, pid, pc)
 	reqBody := FetchRequest{PID: pid, PC: pc}
 	bodyJson, err := json.Marshal(reqBody)
 	if err != nil {
