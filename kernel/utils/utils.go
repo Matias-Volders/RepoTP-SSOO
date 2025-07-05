@@ -229,11 +229,13 @@ var ColasBlockedPorDispositivo = make(map[string][]*PCB)
 var CanalReady = make(chan struct{}, 100) // buffer con capacidad 100
 var CanalNew = make(chan struct{}, 100)   // buffer con capacidad 100
 var CPUsDisponibles = make(chan struct{}, 100)
-var muColaReady sync.Mutex
-var muProcesosEnEjecucion sync.Mutex
 
 var ColaSuspBlocked []*PCB // procesos suspendidos y bloqueados
 var ColaSuspReady []*PCB   // procesos suspendidos listos
+
+var muColaReady sync.Mutex
+var muColas sync.Mutex
+var muProcesosEnEjecucion sync.Mutex
 
 // -----------------------------------------------------------------------------
 // funcion cambiadora de estados
@@ -606,6 +608,10 @@ func EnviarIO(puerto string, ip string, dispositivo string, pid int, tiempo int)
 }
 
 func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
+
+	muColas.Lock()
+	defer muColas.Unlock()
+
 	var data struct {
 		PID int `json:"pid"`
 	}
@@ -885,7 +891,7 @@ func ManejarInterrupcion(w http.ResponseWriter, r *http.Request) {
 // -----------------------------------------------------------------------------
 
 func iniciarTimerSuspension(p *PCB) {
-	duracion := time.Duration(globals.ConfigGlobal.SuspensionTime) * time.Second
+	duracion := time.Duration(globals.ConfigGlobal.SuspensionTime) * time.Millisecond
 	timer := time.NewTimer(duracion)
 
 	// Creamos el canal de cancelación si no existe
@@ -896,6 +902,8 @@ func iniciarTimerSuspension(p *PCB) {
 	go func() {
 		select {
 		case <-timer.C:
+			muColas.Lock()
+			defer muColas.Unlock()
 			// Timer terminó → suspender si sigue en BLOCKED
 			for i, pcb := range ColaBlocked {
 				if pcb.PID == p.PID && pcb.EstadoActual == "BLOCKED" {
@@ -904,7 +912,8 @@ func iniciarTimerSuspension(p *PCB) {
 					pcb.CambiarEstado("SUSP_BLOCKED")
 					ColaSuspBlocked = append(ColaSuspBlocked, pcb)
 
-					log.Printf(" Proceso PID %d pasó a SUSP. BLOCKED (timeout)", pcb.PID)
+					log.Printf(" PID %d suspendido por timeout. Estado: SUSP.BLOCKED\n", pcb.PID)
+					log.Printf(" PID %d pasó a SUSP. BLOCKED\n", pcb.PID)
 
 					// Mover a swap
 					go NotificarSuspensionAMemoria(pcb)
@@ -940,6 +949,10 @@ func NotificarSuspensionAMemoria(p *PCB) {
 }
 
 func VerificarAdmisiones() {
+
+	muColas.Lock()
+	defer muColas.Unlock()
+
 	//  Primero SUSP.READY
 	for len(ColaSuspReady) > 0 && HayMemoriaDisponible() {
 		p := ColaSuspReady[0]

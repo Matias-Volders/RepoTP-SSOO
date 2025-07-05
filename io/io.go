@@ -42,6 +42,28 @@ func manejarOperacionIO(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// */
+/*
+
+func manejarOperacionIO(w http.ResponseWriter, r *http.Request) {
+	var req PeticionIO
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+	log.Printf("Pedido de IO recibido - PID: %d, Tiempo: %d", req.PID, req.Tiempo)
+
+	go func(pid int, tiempo int) {
+		log.Printf("⏳ Iniciando IO para PID %d por %dms", pid, tiempo)
+		time.AfterFunc(time.Duration(tiempo)*time.Millisecond, func() {
+			log.Printf("✅ IO finalizada para PID %d", pid)
+			notificarFinIO(pid)
+		})
+	}(req.PID, req.Tiempo)
+
+	w.WriteHeader(http.StatusOK)
+}
+*/
 func iniciarProcesamientoIO() {
 	var tiempoRestante int
 	var pidActual int
