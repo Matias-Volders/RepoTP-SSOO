@@ -114,6 +114,8 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("CPU registrada: %s (%s:%d)", idCPU, datos.IP, datos.Puerto)
 
+		CPUsDisponibles <- struct{}{}
+
 	case "IO":
 		globals.IOSRegistrados[datos.NombreDispositivo] = globals.DispositivoIO{
 			IP:     datos.IP,
@@ -273,24 +275,25 @@ func (pcb *PCB) CambiarEstado(nuevoEstado string) {
 var NotificarPlanificacionLargoPlazo = make(chan struct{}, 1)
 var mutexNew sync.Mutex
 
+/*
+	func PlanificadorLargoPlazo() {
+		for {
+			mutexNew.Lock()
+			switch globals.ConfigGlobal.ReadyIngressAlgorithm {
+			case "FIFO":
+				ejecutarFIFO()
+			/*case "PMCP":
+			ejecutarPMCP()
+			default:
+				log.Printf("Algoritmo de largo plazo inválido: %s", globals.ConfigGlobal.ReadyIngressAlgorithm)
+			}
+			mutexNew.Unlock()
+		}
+	}
+*/
 func PlanificadorLargoPlazo() {
 	for {
-		mutexNew.Lock()
-		switch globals.ConfigGlobal.ReadyIngressAlgorithm {
-		case "FIFO":
-			ejecutarFIFO()
-		/*case "PMCP":
-		ejecutarPMCP()*/
-		default:
-			log.Printf("Algoritmo de largo plazo inválido: %s", globals.ConfigGlobal.ReadyIngressAlgorithm)
-		}
-		mutexNew.Unlock()
-	}
-}
-
-func ejecutarFIFO() {
-	for {
-		fmt.Printf(" Señal recibida en CanalNew1")
+		fmt.Printf("\n🟢 [LARGO PLAZO] Esperando señal en CanalNew\n")
 		<-CanalNew
 		// Tomamos el primer proceso de la cola NEW
 		proceso := ColaNew[0]
@@ -298,18 +301,22 @@ func ejecutarFIFO() {
 		// Sacamos el proceso de la cola NEW
 		ColaNew = ColaNew[1:]
 
+		fmt.Printf("\n🟢 [LARGO PLAZO] Esperando señal en CanalNew\n")
+
 		// Cambiamos su estado a READY
 		proceso.CambiarEstado("READY")
+		fmt.Printf("➡️ [LARGO PLAZO] Recibido PID=%d con Estado=%s\n", proceso.PID, proceso.EstadoActual)
 		if proceso.EstadoActual != "EXIT" {
 			ColaReady = append(ColaReady, proceso)
 			CanalReady <- struct{}{}
+			fmt.Printf("🚀 [LARGO PLAZO] Enviado PID=%d a ColaReady\n", proceso.PID)
 		} else {
 			fmt.Printf(" PlanificadorLargoPlazo: PID %d está en EXIT, no se encola a READY.\n", proceso.PID)
 		}
 
-		// Agregamos el proceso a la cola READY
+		/* Agregamos el proceso a la cola READY
 		ColaReady = append(ColaReady, proceso)
-		CanalReady <- struct{}{}
+		CanalReady <- struct{}{} */
 
 		// Mostramos en consola que hicimos el movimiento
 		fmt.Printf("➡Planificador: Proceso PID %d movido de NEW a READY\n", proceso.PID)
@@ -377,22 +384,32 @@ func PlanificadorCortoPlazo() {
 }
 
 func planificarFIFO() {
+	fmt.Println("\n🌀 Iniciando planificarFIFO")
+
+	fmt.Printf("🟢 [CORTO PLAZO] Señal recibida en CanalReady!\n")
+	fmt.Printf("📦 CPUsDisponibles LEN antes de <-: %d\n", len(CPUsDisponibles))
 	<-CPUsDisponibles
-	fmt.Println(" Ejecutando planificación FIFO")
+	fmt.Println("✅✅✅✅✅✅✅ Token de CPU obtenido de CPUsDisponibles✅✅✅✅✅✅✅")
 
 	var proceso *PCB
 
 	// Elegir el primero válido
 	muColaReady.Lock()
+	fmt.Printf("➡ ColaReady LEN antes de elegir: %d\n", len(ColaReady))
 	for len(ColaReady) > 0 {
 		candidato := ColaReady[0]
 		ColaReady = ColaReady[1:]
+		fmt.Printf("🔎 Inspeccionando PID=%d Estado=%s\n", candidato.PID, candidato.EstadoActual)
+
 		if candidato.EstadoActual == "READY" {
 			proceso = candidato
+			fmt.Printf("✅ Seleccionado PID=%d\n", candidato.PID)
 			break
 		}
-		fmt.Printf(" planificarFIFO: removiendo PID %d en estado %s\n", candidato.PID, candidato.EstadoActual)
+
+		fmt.Printf("⚠️ DESCARTADO PID=%d en estado %s\n", candidato.PID, candidato.EstadoActual)
 	}
+
 	muColaReady.Unlock()
 
 	if proceso == nil {
@@ -715,17 +732,6 @@ func CargarConfig(ruta string) globals.Config {
 // EJECUCION DE INSTRUCCIONES
 // -----------------------------------------------------------------------------
 
-func cleanCanalReady() {
-	for {
-		select {
-		case <-CanalReady:
-			// consumimos señales viejas
-		default:
-			return
-		}
-	}
-}
-
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
 		PID         int    `json:"pid"`
@@ -758,7 +764,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	switch datos.Motivo {
 	case "EXIT":
 		proceso.CambiarEstado("EXIT")
-		delete(ProcesosEnEjecucion, datos.CPU)
+		delete(ProcesosEnEjecucion, clave) //ACA FUE EL CAMBIO PARA QUE SE RECIBA OTRO PROCESO, CLAVE POR DATOS.CPU
 
 		LogFinProceso(proceso.PID)
 
@@ -772,8 +778,9 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		LogMetricasEstado(proceso.PID, metricas)
 
 		CPUsDisponibles <- struct{}{}
-		CanalReady <- struct{}{} //  esto es necesario si hay procesos en cola
-		cleanCanalReady()        // opcional, si tenés casos de canales colgados
+		//if len(ColaReady) > 0 {
+		CanalReady <- struct{}{}
+		//}
 
 	case "IO", "I/O":
 		// Validar que exista el dispositivo
