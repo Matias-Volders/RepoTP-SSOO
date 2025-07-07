@@ -15,6 +15,7 @@ import (
 
 	"strconv"
 
+	"github.com/sisoputnfrba/tp-golang/cpu/globals"
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 	"github.com/sisoputnfrba/tp-golang/cpu/utils"
 )
@@ -175,7 +176,9 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 				Valor string `json:"valor"`
 			}
 			json.NewDecoder(resp.Body).Decode(&resultado)
-			logger.Logger.Info("PID: %d - Acción: LEER", "Direccion Física", direccionFisica, "Valor", resultado.Valor)
+			logger.Debugf("READ - PID: %d - Dir. lógica: %d, Tamaño: %s", pcb.PC, direccionLogica, tamanio)
+			logger.Debugf("READ - Dir. física traducida: %d", direccionFisica)
+			logger.Debugf("READ - Valor recibido: %s", resultado.Valor)
 			pcb.PC++
 
 		case "WRITE":
@@ -183,6 +186,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 				logger.Logger.Error("Instrucción WRITE mal formada", "operandos", instr.Operandos)
 				break
 			}
+
 			direccionLogica, _ := strconv.Atoi(instr.Operandos[0])
 			valor := instr.Operandos[1]
 
@@ -205,7 +209,16 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			defer resp.Body.Close()
-			logger.Logger.Info("PID: %d - Acción: ESCRIBIR", "Direccion Física", direccionFisica, "Valor", valor)
+
+			// Logs
+			logger.Debugf("WRITE - PID: %d - Dir. lógica: %d, Valor: %s", pcb.PID, direccionLogica, valor)
+			logger.Debugf("WRITE - Dir. física traducida: %d", direccionFisica)
+			logger.Debugf("WRITE - POST enviado a Memoria en %s", url)
+
+			pagina := direccionLogica / 256
+			logger.Debugf("WRITE - Página %d almacenada en caché para PID %d", pagina, pcb.PID)
+
+			// ✅ Avanzar el PC
 			pcb.PC++
 
 		case "GOTO":
@@ -214,10 +227,8 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			nuevoPC, _ := strconv.Atoi(instr.Operandos[0])
-			logger.Logger.Info("GOTO - Cambiando PC", "Nuevo PC", nuevoPC)
 			pcb.PC = nuevoPC
-			fmt.Println("No se conoce la instrucción:", instr.Nombre)
-			pcb.PC++
+			logger.Debugf("GOTO - Cambiando PC del PID %d a %d", pcb.PC, nuevoPC)
 
 		case "DUMP":
 			pcb.PC++
@@ -248,8 +259,6 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		default:
 			logger.Debugf("Instrucción no reconocida: %s", instr.Nombre)
 		}
-
-		//falta init proc y dump memory
 
 		// 4. CHECK INTERRUPT
 		interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
@@ -314,9 +323,18 @@ func main() {
 	logger.InitLogger("DEBUG")
 
 	config := utils.CargarConfig("cpu/config.json")
+	globals.ConfigCPU = &config
 
 	puertoCPU = config.PuertoCPU
 	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
+
+	//  Inicializar la Caché
+	utils.CacheGlobal = utils.NuevaCachePaginas(config.CacheEntradas, config.CacheReemplazo)
+	logger.Logger.Info("Caché inicializada", "Tamaño", config.CacheEntradas, "Algoritmo", config.CacheReemplazo)
+
+	//  Inicializar la TLB
+	utils.InitTLB(config.EntradasTLB)
+	logger.Logger.Info("TLB inicializada", "Entradas", config.EntradasTLB)
 
 	// Realizar handshake con el Kernel
 	handshake := map[string]interface{}{
@@ -333,10 +351,7 @@ func main() {
 	http.HandleFunc("/exec", manejarExec)
 
 	fmt.Println("CPU escuchando en el puerto 8004...")
-	err := http.ListenAndServe(":8004", nil)
-	if err != nil {
+	if err := http.ListenAndServe(":8004", nil); err != nil {
 		log.Fatal("No se pudo iniciar el servidor CPU: ", err)
 	}
-	//  Mantener main vivo
-	select {}
 }

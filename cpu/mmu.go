@@ -19,10 +19,21 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	pagina := direccionLogica / tamanioPagina // calcular número de página
 	desplazamiento := direccionLogica % tamanioPagina
 
+	//  Validaciones por si falta inicialización
+	if utils.CacheGlobal == nil {
+		logger.Logger.Error("CacheGlobal no inicializada")
+		return 0, fmt.Errorf("cache no inicializada")
+	}
+	if utils.TLBGlobal == nil {
+		logger.Logger.Error("TLBGlobal no inicializada")
+		return 0, fmt.Errorf("tlb no inicializada")
+	}
+
 	// 1. Buscar en la caché de páginas
 	if entrada, ok := utils.CacheGlobal.Buscar(pid, pagina); ok {
 		logger.Infof("CACHE HIT: PID=%d Página=%d", pid, pagina)
 		direccionFisica := entrada.NumeroPagina*tamanioPagina + desplazamiento
+		logger.Debugf("PID: %d - Dirección física (por caché): %d", pid, direccionFisica)
 		return direccionFisica, nil
 	}
 	logger.Infof("CACHE MISS: PID=%d Página=%d", pid, pagina)
@@ -30,23 +41,28 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	// 2. Buscar en la TLB
 	marco, encontrado := utils.TLBGlobal.Buscar(pid, pagina)
 	if encontrado {
-		logger.Infof("PID: %d - TLB HIT - Pagina: %d", pid, pagina)
+		logger.Infof("PID: %d - TLB HIT - Página: %d → Marco: %d", pid, pagina, marco)
 	} else {
-		logger.Infof("PID: %d - TLB MISS - Pagina: %d", pid, pagina)
+		logger.Infof("PID: %d - TLB MISS - Página: %d", pid, pagina)
+
 		var err error
 		marco, err = ConsultarMemoria(pid, pagina)
 		if err != nil {
+			logger.Logger.Error("Error al consultar memoria", "PID", pid, "Página", pagina, "error", err)
 			return 0, fmt.Errorf("error al consultar memoria: %w", err)
 		}
 
 		utils.TLBGlobal.Agregar(pid, pagina, marco)
 	}
 
-	// 3. Simular carga de contenido desde Memoria para agregarlo a la caché
+	// 3. Simular carga de contenido para agregar a la caché
 	contenidoSimulado := make([]byte, tamanioPagina)
 	utils.CacheGlobal.Agregar(pid, pagina, contenidoSimulado)
 
+	// 4. Dirección física final
 	direccionFisica := marco*tamanioPagina + desplazamiento
+	logger.Debugf("PID: %d - Dirección física final: %d (Marco %d + Desplazamiento %d)", pid, direccionFisica, marco, desplazamiento)
+
 	return direccionFisica, nil
 }
 

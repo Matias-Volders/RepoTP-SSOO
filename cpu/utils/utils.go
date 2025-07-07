@@ -11,6 +11,7 @@ import (
 
 	//"time"
 
+	"github.com/sisoputnfrba/tp-golang/cpu/globals"
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 )
 
@@ -52,19 +53,10 @@ func Decode(linea string) Instruccion {
 		logger.Debugf("✅ Notificación al Kernel exitosa con datos: %+v", data)
 	}
 */
-type Config struct {
-	IPKernel      string `json:"ip_kernel"`
-	PuertoKernel  int    `json:"puerto_kernel"`
-	IPCPU         string `json:"ip_cpu"`
-	PuertoCPU     int    `json:"puerto_cpu"`
-	IPMemoria     string `json:"ip_memoria"`
-	PuertoMemoria int    `json:"puerto_memoria"`
-	EntradasTLB   int    `json:"entradas_tlb"`
-}
 
-var GlobalConfig Config
+var GlobalConfig globals.Config
 
-func CargarConfig(ruta string) Config {
+func CargarConfig(ruta string) globals.Config {
 	file, err := os.Open(ruta)
 	if err != nil {
 		log.Fatalf("No se pudo abrir config.json: %v", err)

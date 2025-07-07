@@ -1,12 +1,15 @@
 package globals
 
 type Config struct {
-	IPMemoria     string `json:"ip_memoria"`
-	PuertoMemoria int    `json:"puerto_memoria"`
-	PuertoCPU     int    `json:"puerto_cpu"`
-	IpCPU         int    `json:"ip_cpu"`
-	IPKernel      string `json:"ip_kernel"`
-	PuertoKernel  int    `json:"puerto_kernel"`
+	IPKernel       string `json:"ip_kernel"`
+	PuertoKernel   int    `json:"puerto_kernel"`
+	IPCPU          string `json:"ip_cpu"`
+	PuertoCPU      int    `json:"puerto_cpu"`
+	IPMemoria      string `json:"ip_memoria"`
+	PuertoMemoria  int    `json:"puerto_memoria"`
+	EntradasTLB    int    `json:"entradas_tlb"`
+	CacheEntradas  int    `json:"cache_entradas"`
+	CacheReemplazo string `json:"cache_reemplazo"`
 }
 
 type PCB struct {
