@@ -135,7 +135,19 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 				"motivo": "NOOP",
 			}
 			*/
+			// Check Interrupt
+			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
+			if err != nil {
+				logger.Logger.Error("Error al verificar interrupción", "error", err)
+			}
+			if interrumpido {
+				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
+				logger.Infof("## Llega interrupción al puerto Interrupt")
+				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
+				return
+			}
 			pcb.PC++
+
 			//time.Sleep(3 * time.Second) // No usar timeSleep, a futuro cambiar
 			//Tengo que MANDAR
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC, nil)
@@ -144,14 +156,24 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			//return //En la otra versión tenía return. Está en duda
 
 		case "I/O", "IO":
-			if len(instr.Operandos) == 0 {
-				logger.Debugf("Instrucción IO sin operandos")
+			if len(instr.Operandos) < 2 {
+				logger.Debugf("Instrucción IO sin operandos suficientes")
 				return
 			}
+
+			dispositivo := instr.Operandos[0]
+			tiempo, err := strconv.Atoi(instr.Operandos[1])
+			if err != nil {
+				logger.Logger.Error("Tiempo inválido en instrucción IO", "valor", instr.Operandos[1])
+				return
+			}
+
+			logger.Debugf("Ejecutando I/O con dispositivo: %s", dispositivo)
+			logger.Debugf("Ejecutando I/O con tiempo: %d", tiempo)
+
 			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC, instr.Operandos)
-
-			//return
+			return
 
 		case "READ":
 			if len(instr.Operandos) < 2 {
@@ -180,6 +202,17 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			logger.Debugf("READ - Dir. física traducida: %d", direccionFisica)
 			logger.Debugf("READ - Valor recibido: %s", resultado.Valor)
 			pcb.PC++
+			// Check Interrupt
+			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
+			if err != nil {
+				logger.Logger.Error("Error al verificar interrupción", "error", err)
+			}
+			if interrumpido {
+				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
+				logger.Infof("## Llega interrupción al puerto Interrupt")
+				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
+				return
+			}
 
 		case "WRITE":
 			if len(instr.Operandos) < 2 {
@@ -218,8 +251,18 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			pagina := direccionLogica / 256
 			logger.Debugf("WRITE - Página %d almacenada en caché para PID %d", pagina, pcb.PID)
 
-			// ✅ Avanzar el PC
 			pcb.PC++
+			// Check Interrupt
+			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
+			if err != nil {
+				logger.Logger.Error("Error al verificar interrupción", "error", err)
+			}
+			if interrumpido {
+				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
+				logger.Infof("## Llega interrupción al puerto Interrupt")
+				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
+				return
+			}
 
 		case "GOTO":
 			if len(instr.Operandos) < 1 {
@@ -229,6 +272,18 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			nuevoPC, _ := strconv.Atoi(instr.Operandos[0])
 			pcb.PC = nuevoPC
 			logger.Debugf("GOTO - Cambiando PC del PID %d a %d", pcb.PC, nuevoPC)
+
+			// Check Interrupt
+			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
+			if err != nil {
+				logger.Logger.Error("Error al verificar interrupción", "error", err)
+			}
+			if interrumpido {
+				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
+				logger.Infof("## Llega interrupción al puerto Interrupt")
+				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
+				return
+			}
 
 		case "DUMP":
 			pcb.PC++
@@ -260,17 +315,6 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 			logger.Debugf("Instrucción no reconocida: %s", instr.Nombre)
 		}
 
-		// 4. CHECK INTERRUPT
-		interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
-		if err != nil {
-			logger.Logger.Error("Error al verificar interrupción", "error", err)
-		}
-		if interrumpido {
-			logger.Logger.Info("Proceso interrumpido por Kernel", "PID", pcb.PID)
-			logger.Infof("## Llega interrupción al puerto Interrupt")
-			notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
-			return
-		}
 	}
 }
 
