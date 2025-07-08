@@ -72,70 +72,46 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pcb := &tempPCB // puntero al PCB original
+	go ejecutarPCB(pcb)
 
-	fmt.Printf("[CPU] Recibido PCB: PID=%d, IP=%s, Puerto=%d\n", pcb.PID, pcb.IP, pcb.Puerto)
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintln(w, "PCB recibido correctamente")
+}
 
-	logger.Logger.Info("Recibí proceso para ejecutar", "PID", pcb.PID, "PC", pcb.PC)
-
+func ejecutarPCB(pcb *utils.PCB) {
 	memoriaURL := "http://127.0.0.1:8002"
 	kernelURL := "http://127.0.0.1:8001"
 
+	// 1. FETCH
 	for {
-		// 1. FETCH
 		logger.Infof("## PID: %d - FETCH - Program Counter: %d", pcb.PID, pcb.PC)
 		fmt.Printf("[CPU] --> Solicitando instrucción para PID=%d, PC=%d\n", pcb.PID, pcb.PC)
+
 		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
 		if err != nil {
 			logger.Logger.Error("Fetch falló", "PID", pcb.PID, "PC", pcb.PC, "error", err)
-			http.Error(w, "Error en fetch", http.StatusInternalServerError)
 			return
 		}
 
-		// 2. Decode
-		instr := utils.Decode(instrStr)
-		logger.Logger.Info("Instrucción obtenida", "Nombre", instr.Nombre, "Operandos", instr.Operandos)
-		logger.Infof("## PID: %d - Ejecutando: %s - %s", pcb.PID, instr.Nombre, strings.Join(instr.Operandos, " "))
+		if instrStr == "" {
+			logger.Infof("PID %d: Fin del pseudocódigo, enviando EXIT al Kernel", pcb.PID)
+			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil)
+			return
+		}
 
-		// 3. Execute
-		//utils.Execute(instr, pcb.PID, pcb.IP, pcb.Puerto, pcb.PC, pcb)
+		// 2. DECODE
+		instr := utils.Decode(instrStr)
+		logger.Infof("## PID: %d - Ejecutando: %s - %s", pcb.PID, instr.Nombre, strings.Join(instr.Operandos, " "))
 		fmt.Printf("Ejecutando instrucción para PID %d: %s\n", pcb.PID, instr.Nombre)
-		//func Execute(instr Instruccion, pid int, ip string, puerto int, pc int)
-		/*
-			pid := pcb.PID
-			ip := pcb.IP
-			puerto := pcb.Puerto
-			pc := pcb.PC
-		*/
-		fmt.Println("Al entrar en Execute, la instrucción es:", instr.Nombre)
 
 		switch instr.Nombre {
 		case "EXIT":
 			logger.Debugf("Ejecutando EXIT")
-			/*
-				data := map[string]interface{}{
-					"pid":    pid,
-					"ip":     ip,
-					"puerto": puerto,
-					"pc":     pc,
-					"motivo": "EXIT",
-				}
-			*/
-			// Tengo que MANDAR
 			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil)
-			//enviarAlKernel(data)
 			return
 
 		case "NO_OP", "NOOP":
 			logger.Debugf("Ejecutando NO_OP")
-			/*data := map[string]interface{}{
-				"pid":    pid,
-				"ip":     ip,
-				"puerto": puerto,
-				"pc":     pc,
-				"motivo": "NOOP",
-			}
-			*/
-			// Check Interrupt
 			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
 			if err != nil {
 				logger.Logger.Error("Error al verificar interrupción", "error", err)
@@ -147,30 +123,21 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			pcb.PC++
-
-			//time.Sleep(3 * time.Second) // No usar timeSleep, a futuro cambiar
-			//Tengo que MANDAR
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC, nil)
-			//enviarAlKernel(data)
-
-			//return //En la otra versión tenía return. Está en duda
 
 		case "I/O", "IO":
 			if len(instr.Operandos) < 2 {
 				logger.Debugf("Instrucción IO sin operandos suficientes")
 				return
 			}
-
 			dispositivo := instr.Operandos[0]
 			tiempo, err := strconv.Atoi(instr.Operandos[1])
 			if err != nil {
 				logger.Logger.Error("Tiempo inválido en instrucción IO", "valor", instr.Operandos[1])
 				return
 			}
-
 			logger.Debugf("Ejecutando I/O con dispositivo: %s", dispositivo)
 			logger.Debugf("Ejecutando I/O con tiempo: %d", tiempo)
-
 			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC, instr.Operandos)
 			return
@@ -288,33 +255,27 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 		case "DUMP":
 			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil)
+
 		case "INIT_PROC":
 			if len(instr.Operandos) < 2 {
 				logger.Logger.Error("INIT_PROC mal formada", "operandos", instr.Operandos)
 				break
 			}
-
 			archivo := instr.Operandos[0]
 			tamanio := instr.Operandos[1]
-
-			// Log informativo (sin PID, todavía no existe)
 			logger.Infof("Solicitando creación de proceso: INIT_PROC archivo=%s tamaño=%s", archivo, tamanio)
-
-			// Armar JSON para el endpoint nuevo del Kernel
 			data := map[string]interface{}{
 				"archivo": archivo,
 				"tamanio": tamanio,
 			}
-
-			url := "http://127.0.0.1:8001/creando_con_init_proc"
+			url := kernelURL + "/creando_con_init_proc"
 			jsonData, _ := json.Marshal(data)
 			http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-
 			pcb.PC++
+
 		default:
 			logger.Debugf("Instrucción no reconocida: %s", instr.Nombre)
 		}
-
 	}
 }
 

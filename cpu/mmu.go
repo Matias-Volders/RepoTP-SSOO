@@ -19,6 +19,8 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	pagina := direccionLogica / tamanioPagina // calcular número de página
 	desplazamiento := direccionLogica % tamanioPagina
 
+	logger.Logger.Warn("🚨 Entré a TraducirDireccion", "pid", pid, "pagina", pagina)
+
 	//  Validaciones por si falta inicialización
 	if utils.CacheGlobal == nil {
 		logger.Logger.Error("CacheGlobal no inicializada")
@@ -31,19 +33,19 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 
 	// 1. Buscar en la caché de páginas
 	if entrada, ok := utils.CacheGlobal.Buscar(pid, pagina); ok {
-		logger.Infof("CACHE HIT: PID=%d Página=%d", pid, pagina)
+		logger.Debugf("CACHE HIT: PID=%d Página=%d", pid, pagina)
 		direccionFisica := entrada.NumeroPagina*tamanioPagina + desplazamiento
 		logger.Debugf("PID: %d - Dirección física (por caché): %d", pid, direccionFisica)
 		return direccionFisica, nil
 	}
-	logger.Infof("CACHE MISS: PID=%d Página=%d", pid, pagina)
+	logger.Debugf("CACHE MISS: PID=%d Página=%d", pid, pagina)
 
 	// 2. Buscar en la TLB
 	marco, encontrado := utils.TLBGlobal.Buscar(pid, pagina)
 	if encontrado {
-		logger.Infof("PID: %d - TLB HIT - Página: %d → Marco: %d", pid, pagina, marco)
+		logger.Debugf("PID: %d - TLB HIT - Página: %d → Marco: %d", pid, pagina, marco)
 	} else {
-		logger.Infof("PID: %d - TLB MISS - Página: %d", pid, pagina)
+		logger.Debugf("PID: %d - TLB MISS - Página: %d", pid, pagina)
 
 		var err error
 		marco, err = ConsultarMemoria(pid, pagina)
@@ -57,7 +59,11 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 
 	// 3. Simular carga de contenido para agregar a la caché
 	contenidoSimulado := make([]byte, tamanioPagina)
-	utils.CacheGlobal.Agregar(pid, pagina, contenidoSimulado)
+	victima, reemplazo := utils.CacheGlobal.Agregar(pid, pagina, contenidoSimulado)
+	if reemplazo && victima.Modificada {
+		logger.Debugf("PID: %d - Memory Update - Página: %d", pid, victima.NumeroPagina)
+	}
+	logger.Debugf("PID: %d - Cache Add - Pagina: %d", pid, pagina)
 
 	// 4. Dirección física final
 	direccionFisica := marco*tamanioPagina + desplazamiento

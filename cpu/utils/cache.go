@@ -63,11 +63,10 @@ func (cache *CachePaginas) Buscar(pid, pagina int) (*EntradaCache, bool) {
 
 // Inserta una nueva página en la caché.
 // Si está llena, llama a reemplazarEntrada.
-func (cache *CachePaginas) Agregar(pid, pagina int, contenido []byte) {
+func (cache *CachePaginas) Agregar(pid, pagina int, contenido []byte) (*EntradaCache, bool) {
 	cache.mutex.Lock()
 	defer cache.mutex.Unlock()
 
-	// Construyo la nueva entrada
 	nueva := &EntradaCache{
 		PID:          pid,
 		NumeroPagina: pagina,
@@ -77,23 +76,26 @@ func (cache *CachePaginas) Agregar(pid, pagina int, contenido []byte) {
 	}
 
 	if cache.Tamanio == 0 {
-		// Caché deshabilitada: no hago nada
-		return
+		// Caché deshabilitada
+		return nil, false
 	}
+
 	if len(cache.Entradas) < cache.Tamanio {
-		// Aún hay lugar
 		cache.Entradas = append(cache.Entradas, nueva)
 		logger.Infof("PID: %d - Cache Add - Pagina: %d", pid, pagina)
-		return
+		return nil, false // no hubo reemplazo
 	}
-	// Ya está llena → reemplazo
-	cache.reemplazarEntrada(nueva)
+
+	// Hay reemplazo
+	victima := cache.reemplazarEntrada(nueva)
 	logger.Infof("PID: %d - Cache Add - Pagina: %d", pid, pagina)
+	return victima, true
 }
 
 // reemplazarEntrada aplica CLOCK o CLOCK-M según cache.Reemplazo.
-func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) {
+func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache {
 	n := len(cache.Entradas)
+
 	for {
 		e := cache.Entradas[cache.indiceClock]
 
@@ -101,26 +103,26 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) {
 		case "CLOCK":
 			if !e.Usada {
 				cache.writeBackSiNecesario(e)
+				victima := e
 				cache.Entradas[cache.indiceClock] = nueva
 				cache.avanzarClock(n)
-				return
+				return victima
 			}
-			// le damos segunda oportunidad
 			e.Usada = false
 
 		case "CLOCK-M":
-			// 1ª pasada: Uso=false, Modificada=false
 			if !e.Usada && !e.Modificada {
+				victima := e
 				cache.Entradas[cache.indiceClock] = nueva
 				cache.avanzarClock(n)
-				return
+				return victima
 			}
-			// 2ª pasada: Uso=false, Modificada=true
 			if !e.Usada && e.Modificada {
 				cache.writeBackSiNecesario(e)
+				victima := e
 				cache.Entradas[cache.indiceClock] = nueva
 				cache.avanzarClock(n)
-				return
+				return victima
 			}
 			e.Usada = false
 		}
