@@ -27,6 +27,9 @@ var PageTables = make(map[int]*TablaDePaginas)
 var metricasPorPID = make(map[int]*Metricas)
 var processMemoryMap = make(map[int]*ProcesoMemoria)
 
+//var tamañoPorPID = make(map[int]int)
+//var espacioLibre int
+
 // =============================
 // ESTRUCTURAS
 // =============================
@@ -311,6 +314,10 @@ func HandlerFinalizar(w http.ResponseWriter, r *http.Request) {
 
 	// Eliminar tabla de páginas
 	delete(PageTables, req.PID)
+
+	// 💥 LIBERAR espacio de usuario
+	//espacioLibre += tamañoPorPID[req.PID]
+	//delete(tamañoPorPID, req.PID)
 
 	// Log de métricas antes de eliminar
 	if m, ok := metricasPorPID[req.PID]; ok {
