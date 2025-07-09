@@ -273,7 +273,8 @@ func (pcb *PCB) CambiarEstado(nuevoEstado string) {
 // Planificador de Largo Plazo: mueve procesos de NEW a READY automáticamente
 // -----------------------------------------------------------------------------
 var NotificarPlanificacionLargoPlazo = make(chan struct{}, 1)
-var mutexNew sync.Mutex
+
+//var mutexNew sync.Mutex
 
 /*
 	func PlanificadorLargoPlazo() {
@@ -731,6 +732,16 @@ func CargarConfig(ruta string) globals.Config {
 // -----------------------------------------------------------------------------
 // EJECUCION DE INSTRUCCIONES
 // -----------------------------------------------------------------------------
+func EnviarInterrupcion(ip string, puerto int) {
+	url := fmt.Sprintf("http://%s:%d/interrupt", ip, puerto)
+	resp, err := http.Post(url, "application/json", nil)
+	if err != nil {
+		log.Printf("Error enviando interrupción a CPU %s:%d → %v", ip, puerto, err)
+		return
+	}
+	defer resp.Body.Close()
+	log.Printf("🔔 Interrupción enviada a CPU %s:%d", ip, puerto)
+}
 
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
@@ -798,6 +809,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		// Cambiar a estado BLOQUEADO
 		proceso.CambiarEstado("BLOCKED")
 		// Encolar en la cola específica del dispositivo
+		ColaBlocked = append(ColaBlocked, proceso)
 		ColasBlockedPorDispositivo[datos.Dispositivo] = append(ColasBlockedPorDispositivo[datos.Dispositivo], proceso)
 		// Enviar al módulo IO
 		go EnviarIO(datos.Puerto, datos.CPU, datos.Dispositivo, datos.PID, datos.Tiempo)
@@ -805,6 +817,9 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		log.Printf("Proceso PID %d bloqueado por IO %s", datos.PID, datos.Dispositivo)
 		LogBloqueoIO(proceso.PID, datos.Dispositivo)
 		// Limpiar proceso en ejecución
+		ip := datos.CPU // ejemplo: "127.0.0.1"
+		puerto, _ := strconv.Atoi(datos.Puerto)
+		EnviarInterrupcion(ip, puerto)
 		delete(ProcesosEnEjecucion, datos.CPU)
 		CPUsDisponibles <- struct{}{}
 		// Iniciar timer de suspensión
@@ -916,6 +931,14 @@ func iniciarTimerSuspension(p *PCB) {
 			defer muColas.Unlock()
 			// Timer terminó → suspender si sigue en BLOCKED
 			for i, pcb := range ColaBlocked {
+				if pcb.PID == p.PID {
+					fmt.Println(" Encontré el PID en la cola")
+					if pcb.EstadoActual == "BLOCKED" {
+						fmt.Println("Está en BLOCKED, entro al if")
+					} else {
+						fmt.Printf("Pero el estado es: %s\n", pcb.EstadoActual)
+					}
+				}
 				if pcb.PID == p.PID && pcb.EstadoActual == "BLOCKED" {
 					// Sacar de BLOCKED
 					ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
