@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -39,9 +40,9 @@ func CrearProcesoInicial(args []string) {
 	}
 
 	// Crear PCB y agregarlo a la cola NEW
-	proceso := CrearPCB(4, "NEW")
+	proceso := CrearPCB(10, "NEW")
 	ColaNew = append(ColaNew, proceso)
-	LogCreacionProceso(4)
+	LogCreacionProceso(10)
 	CanalNew <- struct{}{}
 
 	log.Printf("Proceso inicial agregado a NEW: %+v (Archivo: %s, Tamaño: %d)", proceso, archivoAbs, tamanio)
@@ -296,7 +297,7 @@ var NotificarPlanificacionLargoPlazo = make(chan struct{}, 1)
 		}
 	}
 */
-func PlanificadorLargoPlazo() {
+/*func PlanificadorLargoPlazo() {
 	for {
 		fmt.Printf("\n🟢 [LARGO PLAZO] Esperando señal en CanalNew\n")
 		<-CanalNew
@@ -329,6 +330,97 @@ func PlanificadorLargoPlazo() {
 
 		// Mostramos en consola que hicimos el movimiento
 		fmt.Printf("➡Planificador: Proceso PID %d movido de NEW a READY\n", proceso.PID)
+	}
+}
+*/
+func seleccionarPMCP(cola []*PCB) *PCB {
+	if len(cola) == 0 {
+		return nil
+	}
+	menor := cola[0]
+	for _, p := range cola[1:] {
+		if p.Tamanio < menor.Tamanio {
+			menor = p
+		}
+	}
+	return menor
+}
+
+func PlanificadorLargoPlazo() {
+	for {
+		fmt.Printf("\n🟢 [LARGO PLAZO] Esperando señal en CanalNew\n")
+		<-CanalNew
+
+		switch globals.ConfigGlobal.ReadyIngressAlgorithm {
+		case "FIFO":
+			planificarLargoFIFO()
+		case "PMCP":
+			planificarLargoPMCP()
+		default:
+			fmt.Printf("⚠️ Algoritmo de largo plazo inválido: %s\n", globals.ConfigGlobal.ReadyIngressAlgorithm)
+			continue
+		}
+	}
+}
+func planificarLargoFIFO() {
+	if len(ColaSuspReady) > 0 {
+		fmt.Println("❌ No se puede admitir de NEW: hay procesos en SUSP READY")
+		return
+	}
+	if !HayMemoriaDisponible() {
+		fmt.Println("❌ No hay memoria suficiente para admitir NEW")
+		return
+	}
+
+	proceso := ColaNew[0]
+	ColaNew = ColaNew[1:]
+	proceso.CambiarEstado("READY")
+	ColaReady = append(ColaReady, proceso)
+	CanalReady <- struct{}{}
+}
+
+func planificarLargoPMCP() {
+	if len(ColaSuspReady) > 0 {
+		fmt.Println("❌ No se puede admitir de NEW: hay procesos en SUSP READY")
+		return
+	}
+
+	// ordenar ColaNew por tamaño ascendente
+	sort.Slice(ColaNew, func(i, j int) bool {
+		return ColaNew[i].Tamanio < ColaNew[j].Tamanio
+	})
+
+	admitidos := 0
+	i := 0
+	for i < len(ColaNew) {
+		p := ColaNew[i]
+
+		// ✅ consultar memoria para este tamaño específico
+		if !HayEspacioParaProceso(p.Tamanio) {
+			// memoria no puede alojarlo ahora → probar con el siguiente más grande no tiene sentido
+			break
+		}
+
+		// ✅ ahora sí pedirle a Memoria que lo cargue
+		if !CargarEnMemoria(p) {
+			// falló por algún error de memoria
+			break
+		}
+
+		// ✅ mover a READY
+		p.CambiarEstado("READY")
+		ColaReady = append(ColaReady, p)
+		CanalReady <- struct{}{}
+		log.Printf("✅ [PMCP] Proceso PID %d admitido a READY (Tamaño=%d)", p.PID, p.Tamanio)
+
+		// ✅ remover de NEW
+		ColaNew = append(ColaNew[:i], ColaNew[i+1:]...)
+		admitidos++
+		// NO incremento i, la cola se acortó
+	}
+
+	if admitidos == 0 {
+		fmt.Println("❌ [PMCP] Ningún proceso pudo ser admitido en esta ronda")
 	}
 }
 
@@ -393,75 +485,6 @@ func PlanificadorCortoPlazo() {
 }
 
 var muPlanificador sync.Mutex
-
-/*
-func planificarFIFO() {
-	fmt.Println("\n🌀 Iniciando planificarFIFO")
-
-	var proceso *PCB
-
-	muColaReady.Lock()
-	fmt.Printf("➡ ColaReady LEN antes de elegir: %d\n", len(ColaReady))
-	for len(ColaReady) > 0 {
-		candidato := ColaReady[0]
-		ColaReady = ColaReady[1:]
-		fmt.Printf("🔎 Inspeccionando PID=%d Estado=%s\n", candidato.PID, candidato.EstadoActual)
-
-		if candidato.EstadoActual == "READY" {
-			proceso = candidato
-			fmt.Printf("✅ Seleccionado PID=%d\n", candidato.PID)
-			break
-		}
-		fmt.Printf("DESCARTADO PID=%d en estado %s\n", candidato.PID, candidato.EstadoActual)
-	}
-	muColaReady.Unlock()
-
-	if proceso == nil {
-		fmt.Println("⚠️ ColaReady vacía o sin procesos válidos")
-		return
-	}
-
-	fmt.Printf("🕓 Esperando token global de CPU disponible para PID=%d\n", proceso.PID)
-	<-CPUsDisponibles // esto sigue existiendo como control de cantidad de CPUs
-
-	dispatched := false
-	for id, cpu := range globals.CPUsConectadas {
-		clave := fmt.Sprintf("%s:%d", cpu.IP, cpu.Puerto)
-
-		// intentar reservar la CPU con su semáforo
-		select {
-		case <-globals.EstadoCPUs[clave]:
-			fmt.Printf("✅ CPU %s libre - Intentando despachar\n", clave)
-
-			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
-				ProcesosEnEjecucion[clave] = proceso
-				proceso.CambiarEstado("RUNNING")
-				log.Printf(" Proceso PID %d despachado a %s (%s:%d)", proceso.PID, id, cpu.IP, cpu.Puerto)
-				dispatched = true
-				break
-			} else {
-				// Si no se despacha, devolvés el semáforo de esa CPU
-				globals.EstadoCPUs[clave] <- struct{}{}
-			}
-		default:
-			fmt.Printf("⛔ CPU %s ocupada\n", clave)
-			continue
-		}
-
-		if dispatched {
-			break
-		}
-	}
-
-	if !dispatched {
-		fmt.Println("⚠️ No encontré CPU libre tras obtener token. Reencolando...")
-		muColaReady.Lock()
-		ColaReady = append([]*PCB{proceso}, ColaReady...)
-		muColaReady.Unlock()
-		CPUsDisponibles <- struct{}{} // devolvés el token global
-	}
-}
-*/
 
 func planificarFIFO() {
 	fmt.Println("\n🌀 Iniciando planificarFIFO")
@@ -538,6 +561,95 @@ func planificarFIFO() {
 	}
 }
 
+func planificarSJF() {
+	fmt.Println("\n🌀 Iniciando planificarSJF")
+
+	var proceso *PCB
+
+	// Elegir proceso con menor estimación
+	muColaReady.Lock()
+	fmt.Printf("➡ ColaReady LEN antes de elegir: %d\n", len(ColaReady))
+
+	candidato := seleccionarSJF(ColaReady)
+	if candidato != nil {
+		ColaReady = removerDeCola(ColaReady, candidato)
+		if candidato.EstadoActual == "READY" {
+			proceso = candidato
+			fmt.Printf("✅ Seleccionado PID=%d con estimación %.2f\n", proceso.PID, proceso.EstimadoRafaga)
+		}
+	}
+	muColaReady.Unlock()
+
+	if proceso == nil {
+		fmt.Println("⚠️ No hay proceso READY disponible en ColaReady")
+		return
+	}
+
+	fmt.Printf("🕓 Esperando token global de CPU disponible para PID=%d\n", proceso.PID)
+	<-CPUsDisponibles
+
+	dispatched := false
+	for id, cpu := range globals.CPUsConectadas {
+		clave := fmt.Sprintf("%s:%d", cpu.IP, cpu.Puerto)
+
+		// 🔁 Intentar usar la CPU mediante semáforo
+		select {
+		case <-globals.EstadoCPUs[clave]:
+			fmt.Printf("✅ CPU %s libre - Intentando despachar\n", clave)
+
+			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
+				ProcesosEnEjecucion[clave] = proceso
+				proceso.CambiarEstado("RUNNING")
+				log.Printf(" [SJF] PID %d despachado a %s (%s:%d) con estimación %.2f", proceso.PID, id, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
+				dispatched = true
+			} else {
+				// Si falló, devolver token de la CPU
+				globals.EstadoCPUs[clave] <- struct{}{}
+			}
+		default:
+			fmt.Printf("⛔ CPU %s ocupada\n", clave)
+			continue
+		}
+
+		if dispatched {
+			break
+		}
+	}
+
+	if !dispatched {
+		fmt.Println("⚠️ No encontré CPU libre tras obtener token. Reencolando...")
+		muColaReady.Lock()
+		ColaReady = append([]*PCB{proceso}, ColaReady...)
+		muColaReady.Unlock()
+		CPUsDisponibles <- struct{}{} // Devolver token global
+	}
+}
+
+func planificarSRT() {
+	fmt.Println("\n🌀 Iniciando planificarSRT")
+
+	// 🔪 Chequear si hay que desalojar algún proceso
+	muColaReady.Lock()
+	mejorReady := seleccionarSJF(ColaReady)
+	muColaReady.Unlock()
+
+	if mejorReady != nil {
+		muProcesosEnEjecucion.Lock()
+		for idCPU, enCPU := range ProcesosEnEjecucion {
+			if mejorReady.EstimadoRafaga < enCPU.EstimadoRafaga {
+				fmt.Printf("🔄 Desalojando PID=%d (CPU=%s) por PID=%d con mejor estimación %.2f\n", enCPU.PID, idCPU, mejorReady.PID, mejorReady.EstimadoRafaga)
+				LogDesalojoSJF(enCPU.PID)
+				EnviarInterrupcionCPU(idCPU)
+			}
+		}
+		muProcesosEnEjecucion.Unlock()
+	}
+
+	// 🧠 Reutilizamos la lógica de SJF para despachar al mejor proceso
+	planificarSJF()
+}
+
+/*
 func planificarSJF() {
 	for {
 		<-CPUsDisponibles
@@ -650,6 +762,7 @@ func planificarSRT() {
 		}
 	}
 }
+*/
 
 // FUNCIONES QUE USAN LOS PLANIS
 
@@ -842,6 +955,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		Puerto      string `json:"puerto"`
 		Dispositivo string `json:"dispositivo"` // para IO
 		Tiempo      int    `json:"tiempo"`      // para IO
+		duracion    int    `json:"duracion"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&datos); err != nil {
@@ -854,12 +968,8 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	puertoInt, _ := strconv.Atoi(datos.Puerto)
 	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 	proceso := ProcesosEnEjecucion[clave]
-
-	log.Printf("Valor actual en mapa para clave '%s': %+v", datos.CPU, proceso)
-	if proceso == nil {
-		log.Printf("No se encontró el proceso en ejecución en CPU %s con PID %d", datos.CPU, datos.PID)
-		w.WriteHeader(http.StatusNotFound)
-		return
+	if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
+		manejarDevolucionDeCPU(proceso, datos.Tiempo)
 	}
 
 	switch datos.Motivo {
@@ -1033,6 +1143,16 @@ func ManejarInitProc(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func manejarDevolucionDeCPU(proceso *PCB, tiempoReal int) {
+	alpha := globals.ConfigGlobal.Alpha
+
+	proceso.UltimaRafagaReal = tiempoReal
+	proceso.EstimadoRafaga = alpha*float64(tiempoReal) + (1-alpha)*proceso.EstimadoRafaga
+
+	log.Printf("📈 Estimación actualizada - PID=%d: T_real=%d, nueva estimación=%.2f (α=%.2f)",
+		proceso.PID, tiempoReal, proceso.EstimadoRafaga, alpha)
+}
+
 // MANEJO DE INTERRUPCIONES
 func ManejarInterrupcion(w http.ResponseWriter, r *http.Request) {
 	pidStr := r.URL.Query().Get("pid")
@@ -1181,6 +1301,29 @@ func VerificarAdmisiones() {
 
 	}
 }
+
+func HayEspacioParaProceso(tamanio int) bool {
+	url := "http://127.0.0.1:8002/puedo_almacenar"
+
+	body, _ := json.Marshal(map[string]int{"tamanio": tamanio})
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
+	if err != nil {
+		log.Printf("Error consultando memoria para tamaño %d: %v", tamanio, err)
+		return false
+	}
+	defer resp.Body.Close()
+
+	var resultado struct {
+		Disponible bool `json:"disponible"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&resultado); err != nil {
+		log.Printf("Error decodificando respuesta de memoria: %v", err)
+		return false
+	}
+	log.Printf("[PMCP] Memoria respondió: disponible=%v para tamaño=%d", resultado.Disponible, tamanio)
+	return resultado.Disponible
+}
+
 func HayMemoriaDisponible() bool {
 	// URL del endpoint de Memoria que responde si hay espacio
 	url := "http://127.0.0.1:8002/hay_memoria"

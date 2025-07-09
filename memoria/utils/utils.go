@@ -153,15 +153,16 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Instrucciones cargadas para PID %d: %v", req.PID, instrucciones)
 
-	tabla := crearTablasParaProceso(req.PID, req.Tamano/config.PageSize)
+	paginasNecesarias := int(math.Ceil(float64(req.Tamano) / float64(config.PageSize)))
+	tabla := crearTablasParaProceso(req.PID, paginasNecesarias)
 	PageTables[req.PID] = tabla
 	metricasPorPID[req.PID] = &Metricas{}
 
-	// Inicializar estructura de proceso en memoria
+	// Almacenar info del proceso
 	processMemoryMap[req.PID] = &ProcesoMemoria{
 		PID:           req.PID,
 		TablasPaginas: tabla,
-		MemoryMap:     make([]byte, req.Tamano), // reservamos espacio
+		MemoryMap:     make([]byte, paginasNecesarias*config.PageSize),
 		SwapMap:       make(map[int]int),
 		Metricas:      Metricas{},
 		Estado:        "activo",
@@ -891,4 +892,55 @@ func GenerarMemoryDump() error {
 		slog.String("Archivo", nombreArchivo),
 	)
 	return nil
+}
+
+/*
+	func puedoAlmacenarHandler(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Tamanio int `json:"tamanio"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Formato inválido", http.StatusBadRequest)
+			return
+		}
+
+		disponible := verificarEspacioEnMemoria(req.Tamanio) // tu función real de memoria
+
+		resp := map[string]bool{"disponible": disponible}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp)
+	}
+
+	func verificarEspacioEnMemoria(tamanio int) bool {
+		// Ejemplo: simplemente sumás páginas requeridas y ves si hay espacio
+		cantPaginas := int(math.Ceil(float64(tamanio) / float64(tamanoPagina)))
+		return espacioLibreEnMemoria() >= cantPaginas
+	}
+*/
+func HandlerPuedoAlmacenar(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Tamanio int `json:"tamanio"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]bool{"disponible": false})
+		return
+	}
+
+	if req.Tamanio <= 0 {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]bool{"disponible": false})
+		return
+	}
+
+	// Calcular necesidad
+	paginasNecesarias := int(math.Ceil(float64(req.Tamanio) / float64(config.PageSize)))
+	framesDisponibles := contarFramesLibres()
+	disponible := paginasNecesarias <= framesDisponibles
+
+	log.Printf("📦 /puedo_almacenar => %d páginas pedidas, %d frames libres, resultado: %v",
+		paginasNecesarias, framesDisponibles, disponible)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]bool{"disponible": disponible})
 }

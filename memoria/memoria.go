@@ -36,6 +36,7 @@ func main() {
 	http.HandleFunc("/fetch", utils.HandlerFetch)
 	http.HandleFunc("/handshake", utils.HandlerHandshake)
 	http.HandleFunc("/hay_memoria", utils.HandlerHayMemoria)
+	http.HandleFunc("/puedo_almacenar", utils.HandlerPuedoAlmacenar)
 	http.HandleFunc("/lectura", utils.HandlerLectura)
 	http.HandleFunc("/escritura", utils.HandlerEscritura)
 	http.HandleFunc("/finalizar", utils.HandlerFinalizar)
