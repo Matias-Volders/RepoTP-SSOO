@@ -82,7 +82,6 @@ func main() {
 	utils.Logger.Info("Iniciando planificadores")
 	go utils.PlanificadorLargoPlazo()
 	go utils.PlanificadorCortoPlazo()
-	go utils.PlanificadorCortoPlazo()
 	fmt.Println(" Planificador Corto Plazo lanzado desde kernel.go") //  VERIFICACIÓN
 
 	//  Mantener main vivo

@@ -112,7 +112,7 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 		Tamano  int    `json:"tamanio"` // campo que el Kernel debe enviar
 		Archivo string `json:"archivo"` // ruta al archivo que Memoria debe leer
 	}
-
+	fmt.Printf("--------------llego algo---------------------------")
 	// Leer el body para debug (opcional)
 	body, _ := io.ReadAll(r.Body)
 	log.Println("Body recibido en /init:", string(body))
