@@ -2,6 +2,4 @@ NO_OP
 NO_OP
 IO PANTALLA 4000
 NO_OP
-INIT_PROC proceso_corto.txt 32
-NO_OP
 EXIT
