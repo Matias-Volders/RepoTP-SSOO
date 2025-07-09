@@ -3,6 +3,10 @@ package utils
 import (
 	"container/list"
 	"sync"
+
+	"time"
+
+	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 )
 
 type EntradaTLB struct {
@@ -10,21 +14,24 @@ type EntradaTLB struct {
 	Pagina          int
 	Marco           int
 	DireccionLogica int
+	UltimoUso       time.Time
 }
 
 type TLB struct {
 	entradas  *list.List
 	capacidad int
+	reemplazo string
 	mutex     sync.Mutex
 }
 
 var TLBGlobal *TLB
 
 // Inicializa la TLB con una capacidad máxima y con una cantidad fija de entradas
-func InitTLB(capacidad int) {
+func InitTLB(capacidad int, reemplazo string) {
 	TLBGlobal = &TLB{
 		entradas:  list.New(),
 		capacidad: capacidad,
+		reemplazo: reemplazo,
 	}
 }
 
@@ -36,9 +43,16 @@ func (t *TLB) Buscar(pid int, pagina int) (int, bool) {
 	for e := t.entradas.Front(); e != nil; e = e.Next() {
 		entrada := e.Value.(EntradaTLB)
 		if entrada.PID == pid && entrada.Pagina == pagina {
+			// Para LRU actualizamos el tiempo de uso
+			if t.reemplazo == "LRU" {
+				entrada.UltimoUso = time.Now()
+				e.Value = entrada
+			}
+			logger.Debugf("TLB HIT - PID: %d Página: %d Marco: %d", pid, pagina, entrada.Marco)
 			return entrada.Marco, true
 		}
 	}
+	logger.Debugf("TLB MISS - PID: %d Página: %d", pid, pagina)
 	return -1, false
 }
 
@@ -47,7 +61,14 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 
-	// Si ya existe, eliminarla primero (opcional, según política)
+	nueva := EntradaTLB{
+		PID:       pid,
+		Pagina:    pagina,
+		Marco:     marco,
+		UltimoUso: time.Now(),
+	}
+
+	// Si ya está, lo eliminamos (actualización)
 	for e := t.entradas.Front(); e != nil; e = e.Next() {
 		entrada := e.Value.(EntradaTLB)
 		if entrada.PID == pid && entrada.Pagina == pagina {
@@ -56,11 +77,50 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 		}
 	}
 
-	// Si está llena, eliminar la más antigua (FIFO)
-	if t.entradas.Len() >= t.capacidad {
-		t.entradas.Remove(t.entradas.Front())
+	// Si hay espacio
+	if t.entradas.Len() < t.capacidad {
+		t.entradas.PushBack(nueva)
+		logger.Debugf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco)
+		return
 	}
 
-	// Insertar nueva entrada al final
-	t.entradas.PushBack(EntradaTLB{PID: pid, Pagina: pagina, Marco: marco})
+	// Reemplazo si está llena
+	var victima *list.Element
+
+	if t.reemplazo == "FIFO" {
+		victima = t.entradas.Front()
+	} else if t.reemplazo == "LRU" {
+		var menosUsado time.Time = time.Now()
+		for e := t.entradas.Front(); e != nil; e = e.Next() {
+			entrada := e.Value.(EntradaTLB)
+			if victima == nil || entrada.UltimoUso.Before(menosUsado) {
+				menosUsado = entrada.UltimoUso
+				victima = e
+			}
+		}
+	}
+
+	if victima != nil {
+		v := victima.Value.(EntradaTLB)
+		logger.Debugf("TLB REPLACE - PID: %d Página: %d Marco: %d", v.PID, v.Pagina, v.Marco)
+		t.entradas.Remove(victima)
+	}
+
+	t.entradas.PushBack(nueva)
+	logger.Debugf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco)
+}
+
+func (t *TLB) LimpiarPorPID(pid int) {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	for e := t.entradas.Front(); e != nil; {
+		next := e.Next()
+		entrada := e.Value.(EntradaTLB)
+		if entrada.PID == pid {
+			logger.Debugf("TLB CLEAR - Removida entrada PID: %d Página: %d", entrada.PID, entrada.Pagina)
+			t.entradas.Remove(e)
+		}
+		e = next
+	}
 }

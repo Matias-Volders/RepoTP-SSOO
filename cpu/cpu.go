@@ -108,6 +108,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 		case "EXIT":
 			logger.Debugf("Ejecutando EXIT")
 			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil)
+			utils.TLBGlobal.LimpiarPorPID(pcb.PID)
+			utils.CacheGlobal.EliminarProceso(pcb.PID)
 			return
 
 		case "NO_OP", "NOOP":
@@ -338,7 +340,7 @@ func main() {
 	logger.Logger.Info("Caché inicializada", "Tamaño", config.CacheEntradas, "Algoritmo", config.CacheReemplazo)
 
 	//  Inicializar la TLB
-	utils.InitTLB(config.EntradasTLB)
+	utils.InitTLB(globals.ConfigCPU.EntradasTLB, globals.ConfigCPU.ReemplazoTLB)
 	logger.Logger.Info("TLB inicializada", "Entradas", config.EntradasTLB)
 
 	// Realizar handshake con el Kernel

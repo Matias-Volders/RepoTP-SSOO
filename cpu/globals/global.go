@@ -8,8 +8,11 @@ type Config struct {
 	IPMemoria      string `json:"ip_memoria"`
 	PuertoMemoria  int    `json:"puerto_memoria"`
 	EntradasTLB    int    `json:"entradas_tlb"`
+	ReemplazoTLB   string `json:"tlb_replacement"`
 	CacheEntradas  int    `json:"cache_entradas"`
 	CacheReemplazo string `json:"cache_reemplazo"`
+	CacheDelay     int    `json:"cache_delay"`
+	LogLevel       string `json:"log_level"`
 }
 
 type PCB struct {
