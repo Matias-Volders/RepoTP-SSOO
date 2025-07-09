@@ -777,7 +777,10 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		LogMetricasEstado(proceso.PID, metricas)
 
+		NotificarFinProcesoAMemoria(proceso.PID)
+
 		CPUsDisponibles <- struct{}{}
+		go VerificarAdmisiones()
 		//if len(ColaReady) > 0 {
 		CanalReady <- struct{}{}
 		//}
@@ -952,6 +955,25 @@ func NotificarSuspensionAMemoria(p *PCB) {
 	defer resp.Body.Close()
 
 	log.Printf(" Se notificó a Memoria la suspensión del PID %d", p.PID)
+
+}
+
+func NotificarFinProcesoAMemoria(pid int) {
+	log.Printf("⚡️ Notificando fin de PID %d a Memoria", pid)
+
+	url := "http://127.0.0.1:8002/finalizar"
+
+	body, _ := json.Marshal(map[string]int{"pid": pid})
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
+	if err != nil {
+		log.Printf(" Error al notificar fin de proceso a Memoria: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+	body, _ = io.ReadAll(resp.Body)
+	log.Printf("✅ Respuesta de memoria al finalizar PID %d: %s", pid, string(body))
+
+	log.Printf(" ✅ Se notificó a Memoria la finalización del PID %d", pid)
 
 }
 
