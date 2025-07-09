@@ -12,6 +12,7 @@ type PCB struct {
 	EstadoActual       string
 	TiempoUsado        float64
 	EstimadoRafaga     float64 `json:"estimado_rafaga"`
+	UltimaRafagaReal  int
 	IP                 string
 	Puerto             int
 	Archivo            string
@@ -33,6 +34,7 @@ func CrearPCB(pid int, estado string) *PCB {
 		MetricasContador: make(map[string]int),
 		MetricasTiempo:   make(map[string]int),
 		InicioEstado:     time.Now(),
+		
 	}
 }
 
