@@ -116,6 +116,10 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 
 		CPUsDisponibles <- struct{}{}
 
+		clave := fmt.Sprintf("%s:%d", datos.IP, datos.Puerto)
+		globals.EstadoCPUs[clave] = make(chan struct{}, 1)
+		globals.EstadoCPUs[clave] <- struct{}{} // la CPU está libre
+
 	case "IO":
 		globals.IOSRegistrados[datos.NombreDispositivo] = globals.DispositivoIO{
 			IP:     datos.IP,
@@ -232,7 +236,6 @@ var CanalReady = make(chan struct{}, 100)
 var CanalNew = make(chan struct{}, 100)
 var CanalSuspReady = make(chan struct{}, 100)
 var CPUsDisponibles = make(chan struct{}, 100)
-
 var ColaSuspBlocked []*PCB
 var ColaSuspReady []*PCB
 
@@ -297,16 +300,25 @@ func PlanificadorLargoPlazo() {
 	for {
 		fmt.Printf("\n🟢 [LARGO PLAZO] Esperando señal en CanalNew\n")
 		<-CanalNew
-		//<-CanalSuspReady
-		// Tomamos el primer proceso de la cola NEW
+
+		// Chequear si hay algo en SUSP READY
+		if len(ColaSuspReady) > 0 {
+			fmt.Println("❌ No se puede admitir de NEW: hay procesos en SUSP READY")
+			// Debería esperar
+			continue
+		}
+
+		// Chequear memoria
+		if !HayMemoriaDisponible() {
+			fmt.Println("❌ No hay memoria suficiente para admitir NEW")
+			// Debería esperar
+			continue
+		}
 		proceso := ColaNew[0]
-
-		// Sacamos el proceso de la cola NEW
 		ColaNew = ColaNew[1:]
-
-		// Cambiamos su estado a READY
 		proceso.CambiarEstado("READY")
 		fmt.Printf("➡️ [LARGO PLAZO] Recibido PID=%d con Estado=%s\n", proceso.PID, proceso.EstadoActual)
+
 		if proceso.EstadoActual != "EXIT" {
 			ColaReady = append(ColaReady, proceso)
 			CanalReady <- struct{}{}
@@ -314,10 +326,6 @@ func PlanificadorLargoPlazo() {
 		} else {
 			fmt.Printf(" PlanificadorLargoPlazo: PID %d está en EXIT, no se encola a READY.\n", proceso.PID)
 		}
-
-		/* Agregamos el proceso a la cola READY
-		ColaReady = append(ColaReady, proceso)
-		CanalReady <- struct{}{} */
 
 		// Mostramos en consola que hicimos el movimiento
 		fmt.Printf("➡Planificador: Proceso PID %d movido de NEW a READY\n", proceso.PID)
@@ -362,7 +370,7 @@ func DespacharProcesoACPU(pcb *PCB, ip string, puerto int) bool {
 }
 
 // -------------------------------------------
-// --------------------CORTO PLAZO---------------
+// --------------------CORTO PLAZO------------
 // -------------------------------------------
 func PlanificadorCortoPlazo() {
 	fmt.Println("🌀 Planificador Corto Plazo INICIADO") // 🔍 VERIFICACIÓN
@@ -384,87 +392,14 @@ func PlanificadorCortoPlazo() {
 	}
 }
 
+var muPlanificador sync.Mutex
+
+/*
 func planificarFIFO() {
 	fmt.Println("\n🌀 Iniciando planificarFIFO")
-	for {
-		<-CPUsDisponibles
-		fmt.Println("✅ Token de CPU obtenido de CPUsDisponibles")
-
-		var proceso *PCB
-
-		// Elegir el primero válido
-		muColaReady.Lock()
-		fmt.Printf("➡ ColaReady LEN antes de elegir: %d\n", len(ColaReady))
-		for len(ColaReady) > 0 {
-			candidato := ColaReady[0]
-			ColaReady = ColaReady[1:]
-			fmt.Printf("🔎 Inspeccionando PID=%d Estado=%s\n", candidato.PID, candidato.EstadoActual)
-
-			if candidato.EstadoActual == "READY" {
-				proceso = candidato
-				fmt.Printf("✅ Seleccionado PID=%d\n", candidato.PID)
-				break
-			}
-
-			fmt.Printf("DESCARTADO PID=%d en estado %s\n", candidato.PID, candidato.EstadoActual)
-		}
-		muColaReady.Unlock()
-
-		if proceso == nil {
-			fmt.Println("⚠️ ColaReady vacía o sin procesos válidos")
-			// Devolvés el token para no perderlo
-			CPUsDisponibles <- struct{}{}
-			return
-		}
-
-		// Intentar encontrar CPU libre
-		dispatched := false
-		for id, cpu := range globals.CPUsConectadas {
-			clave := fmt.Sprintf("%s:%d", cpu.IP, cpu.Puerto)
-
-			muProcesosEnEjecucion.Lock()
-			_, enUso := ProcesosEnEjecucion[clave]
-			muProcesosEnEjecucion.Unlock()
-
-			if enUso {
-				fmt.Printf("⚠️ CPU OCUPADA, SIGUIENTE\n")
-				continue
-			}
-
-			fmt.Printf("✅ CPU LIBRE - Intentando despachar\n")
-			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
-				muProcesosEnEjecucion.Lock()
-				ProcesosEnEjecucion[clave] = proceso
-				muProcesosEnEjecucion.Unlock()
-
-				proceso.CambiarEstado("RUNNING")
-				log.Printf(" Proceso PID %d despachado a %s (%s:%d)", proceso.PID, id, cpu.IP, cpu.Puerto)
-				dispatched = true
-			}
-			break
-		}
-
-		if !dispatched {
-			fmt.Println("⚠️ No encontré CPU libre, reencolando proceso y esperando...")
-			muColaReady.Lock()
-			ColaReady = append([]*PCB{proceso}, ColaReady...)
-			muColaReady.Unlock()
-			// IMPORTANTE: el token NO se devuelve acá
-			// simplemente el loop vuelve a esperar otro <-CPUsDisponibles
-		}
-	}
-}
-
-/*func planificarFIFO() {
-	fmt.Println("\n🌀 Iniciando planificarFIFO")
-
-	fmt.Printf("📦 CPUsDisponibles LEN antes de <-: %d\n", len(CPUsDisponibles))
-	<-CPUsDisponibles
-	fmt.Println("✅✅✅✅✅✅✅ Token de CPU obtenido de CPUsDisponibles✅✅✅✅✅✅✅")
 
 	var proceso *PCB
 
-	// Elegir el primero válido
 	muColaReady.Lock()
 	fmt.Printf("➡ ColaReady LEN antes de elegir: %d\n", len(ColaReady))
 	for len(ColaReady) > 0 {
@@ -477,20 +412,97 @@ func planificarFIFO() {
 			fmt.Printf("✅ Seleccionado PID=%d\n", candidato.PID)
 			break
 		}
+		fmt.Printf("DESCARTADO PID=%d en estado %s\n", candidato.PID, candidato.EstadoActual)
+	}
+	muColaReady.Unlock()
+
+	if proceso == nil {
+		fmt.Println("⚠️ ColaReady vacía o sin procesos válidos")
+		return
+	}
+
+	fmt.Printf("🕓 Esperando token global de CPU disponible para PID=%d\n", proceso.PID)
+	<-CPUsDisponibles // esto sigue existiendo como control de cantidad de CPUs
+
+	dispatched := false
+	for id, cpu := range globals.CPUsConectadas {
+		clave := fmt.Sprintf("%s:%d", cpu.IP, cpu.Puerto)
+
+		// intentar reservar la CPU con su semáforo
+		select {
+		case <-globals.EstadoCPUs[clave]:
+			fmt.Printf("✅ CPU %s libre - Intentando despachar\n", clave)
+
+			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
+				ProcesosEnEjecucion[clave] = proceso
+				proceso.CambiarEstado("RUNNING")
+				log.Printf(" Proceso PID %d despachado a %s (%s:%d)", proceso.PID, id, cpu.IP, cpu.Puerto)
+				dispatched = true
+				break
+			} else {
+				// Si no se despacha, devolvés el semáforo de esa CPU
+				globals.EstadoCPUs[clave] <- struct{}{}
+			}
+		default:
+			fmt.Printf("⛔ CPU %s ocupada\n", clave)
+			continue
+		}
+
+		if dispatched {
+			break
+		}
+	}
+
+	if !dispatched {
+		fmt.Println("⚠️ No encontré CPU libre tras obtener token. Reencolando...")
+		muColaReady.Lock()
+		ColaReady = append([]*PCB{proceso}, ColaReady...)
+		muColaReady.Unlock()
+		CPUsDisponibles <- struct{}{} // devolvés el token global
+	}
+}
+*/
+
+func planificarFIFO() {
+	fmt.Println("\n🌀 Iniciando planificarFIFO")
+
+	var proceso *PCB
+
+	// Elegir proceso READY (ya se sabe que hay al menos uno, porque CanalReady despertó)
+	muColaReady.Lock()
+	fmt.Printf("➡ ColaReady LEN antes de elegir: %d\n", len(ColaReady))
+
+	nuevaCola := []*PCB{}
+	for len(ColaReady) > 0 {
+		candidato := ColaReady[0]
+		ColaReady = ColaReady[1:]
+		fmt.Printf("🔎 Inspeccionando PID=%d Estado=%s\n", candidato.PID, candidato.EstadoActual)
+
+		if candidato.EstadoActual == "READY" {
+			proceso = candidato
+			fmt.Printf("✅ Seleccionado PID=%d\n", candidato.PID)
+			break
+		}
+
+		nuevaCola = append(nuevaCola, candidato)
 
 		fmt.Printf("DESCARTADO PID=%d en estado %s\n", candidato.PID, candidato.EstadoActual)
 	}
 
+	ColaReady = append(nuevaCola, ColaReady...)
 	muColaReady.Unlock()
 
 	if proceso == nil {
-		fmt.Println(" ColaReady vacía o sin procesos válidos")
-		CPUsDisponibles <- struct{}{}
+		fmt.Println("⚠️ ColaReady vacía o sin procesos válidos")
 		return
 	}
 
+	fmt.Printf("🕓 Esperando CPU disponible para PID=%d\n", proceso.PID)
+	<-CPUsDisponibles
+
+	// Intentar encontrar CPU realmente libre
+	dispatched := false
 	for id, cpu := range globals.CPUsConectadas {
-		fmt.Printf("-----------------LLEGO AL FOR-------------------\n")
 		clave := fmt.Sprintf("%s:%d", cpu.IP, cpu.Puerto)
 
 		muProcesosEnEjecucion.Lock()
@@ -498,33 +510,33 @@ func planificarFIFO() {
 		muProcesosEnEjecucion.Unlock()
 
 		if enUso {
-			fmt.Printf("-----------------CPU OCUPADA, SIGUIENTE-------------------\n")
+			fmt.Printf("⚠️ CPU OCUPADA, SIGUIENTE\n")
 			continue
 		}
 
-		fmt.Printf("-----------------CPU LIBRE, INTENTANDO DESPACHAR-------------------\n")
-		// Intentar despachar
+		fmt.Printf("✅ CPU LIBRE - Intentando despachar\n")
 		if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
-			// Si el despacho fue exitoso, marcar la CPU como en uso
 			muProcesosEnEjecucion.Lock()
 			ProcesosEnEjecucion[clave] = proceso
 			muProcesosEnEjecucion.Unlock()
 
 			proceso.CambiarEstado("RUNNING")
 			log.Printf(" Proceso PID %d despachado a %s (%s:%d)", proceso.PID, id, cpu.IP, cpu.Puerto)
-		} else {
-			// Falló el despacho → volver a encolar
-			muColaReady.Lock()
-			ColaReady = append([]*PCB{proceso}, ColaReady...)
-			muColaReady.Unlock()
-			CanalReady <- struct{}{}
-			CPUsDisponibles <- struct{}{}
+			dispatched = true
 		}
-
 		break
 	}
 
-}*/
+	if !dispatched {
+		fmt.Println("⚠️ No encontré CPU libre tras obtener token. Reencolando...")
+		muColaReady.Lock()
+		ColaReady = append([]*PCB{proceso}, ColaReady...)
+		muColaReady.Unlock()
+		// DEVOLVER EL TOKEN porque no se usó
+		CPUsDisponibles <- struct{}{}
+		// Y volver a esperar CanalReady en el planificador general
+	}
+}
 
 func planificarSJF() {
 	for {
@@ -757,7 +769,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			CanalReady <- struct{}{}
-			//CPUsDisponibles <- struct{}{} A CHEQUEAR
+
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -851,12 +863,38 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch datos.Motivo {
+
+	/*case "EXIT":
+	proceso.CambiarEstado("EXIT")
+	delete(ProcesosEnEjecucion, clave) //ACA FUE EL CAMBIO PARA QUE SE RECIBA OTRO PROCESO, CLAVE POR DATOS.CPU
+	CPUsDisponibles <- struct{}{}
+
+	LogFinProceso(proceso.PID)
+
+	metricas := make(map[string]struct{ Count, Time int })
+	for estado, count := range proceso.MetricasContador {
+		metricas[estado] = struct{ Count, Time int }{
+			Count: count,
+			Time:  proceso.MetricasTiempo[estado],
+		}
+	}
+	LogMetricasEstado(proceso.PID, metricas)
+
+	globals.EstadoCPUs[clave] <- struct{}{} // Semáforo individual
+	NotificarFinProcesoAMemoria(proceso.PID)
+
+	go VerificarAdmisiones()
+	//if len(ColaReady) > 0 {
+	//CanalReady <- struct{}{}
+	//}
+	*/
 	case "EXIT":
 		proceso.CambiarEstado("EXIT")
-		delete(ProcesosEnEjecucion, datos.CPU) //ACA FUE EL CAMBIO PARA QUE SE RECIBA OTRO PROCESO, CLAVE POR DATOS.CPU
 
+		// Loguear fin de proceso
 		LogFinProceso(proceso.PID)
 
+		// Loguear métricas
 		metricas := make(map[string]struct{ Count, Time int })
 		for estado, count := range proceso.MetricasContador {
 			metricas[estado] = struct{ Count, Time int }{
@@ -866,13 +904,43 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		LogMetricasEstado(proceso.PID, metricas)
 
+		// Notificar a Memoria
 		NotificarFinProcesoAMemoria(proceso.PID)
 
-		CPUsDisponibles <- struct{}{}
+		// 🔥 LIBERAR CPU (clave = ip:puerto real)
+		delete(ProcesosEnEjecucion, clave)
+		log.Printf("🧹 Eliminado proceso en ejecución en clave %s", clave)
+
+		// ✅ TOKEN GLOBAL
+		select {
+		case CPUsDisponibles <- struct{}{}:
+			log.Printf("✅ Token devuelto a CPUsDisponibles (EXIT)")
+		default:
+			log.Printf("⚠️ CPUsDisponibles ya estaba lleno (EXIT)")
+		}
+
+		// ✅ TOKEN POR CPU
+		if sem, ok := globals.EstadoCPUs[clave]; ok {
+			select {
+			case sem <- struct{}{}:
+				log.Printf("✅ CPU %s liberada correctamente (EXIT)", clave)
+			default:
+				log.Printf("⚠️ CPU %s ya estaba libre (EXIT)", clave)
+			}
+		} else {
+			log.Printf("🚨 No existe EstadoCPUs para clave '%s', NO se libera nada", clave)
+		}
+
+		// ✅ Verificar si hay procesos pendientes en READY
+		muColaReady.Lock()
+		if len(ColaReady) > 0 {
+			log.Printf("✅ Hay procesos en READY al terminar PID %d. Notificando planificador.", datos.PID)
+			CanalReady <- struct{}{}
+		}
+		muColaReady.Unlock()
+
+		// 🌱 Intentar replanificar (ingresar procesos desde swap o new)
 		go VerificarAdmisiones()
-		//if len(ColaReady) > 0 {
-		//CanalReady <- struct{}{}
-		//}
 
 	case "IO", "I/O":
 		// Validar que exista el dispositivo
@@ -880,13 +948,21 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			log.Printf("Dispositivo IO inválido solicitado: %s", datos.Dispositivo)
 			proceso.CambiarEstado("EXIT")
 			LogFinProceso(proceso.PID)
-			delete(ProcesosEnEjecucion, datos.CPU)
+			delete(ProcesosEnEjecucion, clave)
 			CPUsDisponibles <- struct{}{}
 			return
 		}
 		// Cambiar a estado BLOQUEADO
+		proceso.PC = datos.PC
 		proceso.CambiarEstado("BLOCKED")
+		delete(ProcesosEnEjecucion, clave)
 		CPUsDisponibles <- struct{}{}
+		select {
+		case globals.EstadoCPUs[clave] <- struct{}{}:
+			// ok
+		default:
+			log.Printf("⚠️ EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
+		}
 		// Encolar en la cola específica del dispositivo
 		ColaBlocked = append(ColaBlocked, proceso)
 		ColasBlockedPorDispositivo[datos.Dispositivo] = append(ColasBlockedPorDispositivo[datos.Dispositivo], proceso)
@@ -898,37 +974,20 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		ip := datos.CPU
 		puerto, _ := strconv.Atoi(datos.Puerto)
 		EnviarInterrupcion(ip, puerto)
-		delete(ProcesosEnEjecucion, datos.CPU)
 		// Iniciar timer de suspensión
 		go iniciarTimerSuspension(proceso)
 	//*/
-	case "YIELD", "NOOP", "NO_OP":
+	case "NOOP", "NO_OP":
 		// Acá actualizamos el PC recibido
 		proceso.PC = datos.PC
+		log.Printf(" Proceso PID %d avanzó a NOOP con PC = %d", datos.PID, datos.PC)
 
-		if proceso.EstadoActual == "EXIT" {
-			fmt.Printf(" Handler CPU: PID %d ya está en EXIT, no se encola a READY.\n", proceso.PID)
-			return
-		}
-
-		proceso.CambiarEstado("READY")
-		ColaReady = append(ColaReady, proceso)
-
-		//delete(ProcesosEnEjecucion, datos.CPU)
-		CanalReady <- struct{}{}
-		log.Printf(" Proceso PID %d devuelto a READY con nuevo PC = %d", datos.PID, datos.PC)
-		CPUsDisponibles <- struct{}{}
 	case "DUMP":
-		log.Printf(" Recibida syscall DUMP del PID %d", datos.PID)
+		log.Printf("Syscall DUMP del PID %d", datos.PID)
 		LogSyscall(datos.PID, "DUMP")
-		//SolicitarDumpAMemoria()
-
-		// El proceso sigue en READY
 		proceso.PC = datos.PC
-		proceso.CambiarEstado("READY")
-		ColaReady = append(ColaReady, proceso)
-		CanalReady <- struct{}{}
-		CPUsDisponibles <- struct{}{}
+		log.Printf(" Proceso PID %d ejecutó DUMP y sigue en RUNNING. PC=%d", datos.PID, datos.PC)
+
 	default: //FALTAN DEMAS INSTRUCCIONES (MAYBE)
 		log.Printf("Motivo desconocido recibido desde CPU: %s", datos.Motivo)
 	}
@@ -1088,7 +1147,6 @@ func VerificarAdmisiones() {
 		p := ColaSuspReady[0]
 		ColaSuspReady = ColaSuspReady[1:]
 		if TraerDeSwapAMemoria(p) {
-			fmt.Printf("OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO\n")
 			if p.EstadoActual == "EXIT" {
 				fmt.Printf(" VerificarAdmisiones: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
 				continue
@@ -1107,7 +1165,6 @@ func VerificarAdmisiones() {
 	for len(ColaNew) > 0 && HayMemoriaDisponible() && len(ColaSuspReady) == 0 {
 		p := ColaNew[0]
 		ColaNew = ColaNew[1:]
-		fmt.Printf("555555555555555555555555555555")
 		if CargarEnMemoria(p) {
 
 			if p.EstadoActual == "EXIT" {

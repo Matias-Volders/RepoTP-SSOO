@@ -80,25 +80,23 @@ type IORequest struct {
 			log.Printf("Se notificó al Kernel la finalización de la operación de IO para PID %d\n", pid)
 		}
 	}
+
+
 */
-func NotifyKernelFinIO(pid int) error {
-	payload := map[string]int{
+
+func NotificarFinIO(pid int, dispositivo string) {
+	body := map[string]interface{}{
 		"pid": pid,
+		"io":  dispositivo,
 	}
-	body, _ := json.Marshal(payload)
-
-	url := fmt.Sprintf("http://127.0.0.1:%s/io_finalizado", "8001")
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
+	jsonData, _ := json.Marshal(body)
+	resp, err := http.Post("http://localhost:8001/io_finalizado", "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		return err
+		log.Printf("Error notificando al Kernel: %v", err)
+	} else {
+		defer resp.Body.Close()
+		log.Printf("📤 Notificación enviada al Kernel para PID %d (IO: %s)", pid, dispositivo)
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("respuesta inesperada del Kernel: %s", resp.Status)
-	}
-
-	return nil
 }
 
 func EsperarSenales(nombre string) {

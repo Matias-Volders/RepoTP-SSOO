@@ -75,7 +75,7 @@ func iniciarProcesamientoIO() {
 				if tiempoRestante <= 0 {
 					log.Printf("✅ ## PID: %d - Fin de IO", pidActual)
 					utils.Logger.Info(fmt.Sprintf("## PID: %d - Fin de IO", pidActual))
-					notificarFinIO(pidActual)
+					utils.NotificarFinIO(pidActual, globals.NombreDispositivo)
 					procesando = false
 					select {
 					case esperandoIO <- struct{}{}:
@@ -116,7 +116,7 @@ func main() {
 		log.Fatal("Debe ingresar el nombre del dispositivo IO como argumento: ./bin/io [nombre]")
 	}
 	nombreIO := os.Args[1] //a arreglar
-
+	globals.NombreDispositivo = nombreIO
 	globals.ConfigGlobal = utils.CargarConfig("io/config.json")
 	utils.InitLogger(globals.ConfigGlobal.LogLevel)
 

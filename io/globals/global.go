@@ -10,5 +10,5 @@ type Config struct {
 
 // Variable global
 var ConfigGlobal *Config
-
+var NombreDispositivo string
 //var logger *log.Logger

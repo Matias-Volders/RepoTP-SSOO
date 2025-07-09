@@ -39,3 +39,4 @@ type CPURegistrada struct {
 }
 
 var CPUsConectadas = make(map[string]CPURegistrada) // key = ID tipo "CPU1", "CPU2"
+var EstadoCPUs = make(map[string]chan struct{}) // clave = "ip:puerto"
