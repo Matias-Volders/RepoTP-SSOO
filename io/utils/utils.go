@@ -42,7 +42,7 @@ func HacerHandshakeConKernel(modulo string, ip string, puerto int, nombredisp st
 	if err != nil {
 		log.Fatalf("Error al serializar el handshake: %v", err)
 	}
-	url := "http://127.0.0.1:8001/handshake"
+	url := fmt.Sprintf("http://%s:%d/handshake", globals.ConfigGlobal.IPKernel, globals.ConfigGlobal.PuertoKernel)
 
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
@@ -84,13 +84,16 @@ type IORequest struct {
 
 */
 
-func NotificarFinIO(pid int, dispositivo string) {
+func NotificarFinIO(pid int, dispositivo string, ip string, puerto int) {
 	body := map[string]interface{}{
-		"pid": pid,
-		"io":  dispositivo,
+		"pid":    pid,
+		"io":     dispositivo,
+		"ip":     ip,
+		"puerto": puerto,
 	}
 	jsonData, _ := json.Marshal(body)
-	resp, err := http.Post("http://localhost:8001/io_finalizado", "application/json", bytes.NewBuffer(jsonData))
+	url := fmt.Sprintf("http://%s:%d/io_finalizado", globals.ConfigGlobal.IPKernel, globals.ConfigGlobal.PuertoKernel)
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		log.Printf("Error notificando al Kernel: %v", err)
 	} else {
@@ -99,7 +102,7 @@ func NotificarFinIO(pid int, dispositivo string) {
 	}
 }
 
-func EsperarSenales(nombre string) {
+func EsperarSenales(dispositivo string, ip string, puerto int) {
 	fmt.Print("ENtre al sign1")
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
@@ -108,11 +111,15 @@ func EsperarSenales(nombre string) {
 
 	log.Printf("Señal recibida: %s. Notificando al Kernel y cerrando IO...", sig)
 	Logger.Info(fmt.Sprintf("Señal recibida: %s. Notificando al Kernel y cerrando IO...", sig))
-	log.Printf("📤 Enviando cierre del dispositivo IO [%s] al Kernel...", nombre) // ✅ Agregado
+	log.Printf("📤 Enviando cierre del dispositivo IO [%s] al Kernel...", dispositivo) // ✅ Agregado
 
-	data := map[string]string{"modulo": nombre}
-	jsonData, _ := json.Marshal(data)
-	url := "http://127.0.0.1:8001/io_finalizo"
+	body := map[string]interface{}{
+		"io":     dispositivo,
+		"ip":     ip,
+		"puerto": puerto,
+	}
+	jsonData, _ := json.Marshal(body)
+	url := fmt.Sprintf("http://%s:%d/io_muere", globals.ConfigGlobal.IPKernel, globals.ConfigGlobal.PuertoKernel)
 
 	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	os.Exit(0)

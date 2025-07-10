@@ -30,7 +30,7 @@ var puertoCPU int
 func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []string /*, duracion CAPAZ CONVENGA PASARLO POR PARAMETRO*/) {
 
 	fmt.Printf("Antessssssss")
-	url := "http://localhost:8001/cpu_finalizo"
+	url := fmt.Sprintf("http://%s:%d/cpu_finalizo", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
 
 	var datos struct {
 		PID         int    `json:"pid"`
@@ -79,8 +79,8 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 }
 
 func ejecutarPCB(pcb *utils.PCB) {
-	memoriaURL := "http://127.0.0.1:8002"
-	kernelURL := "http://127.0.0.1:8001"
+	memoriaURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
+	kernelURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
 
 	// 1. FETCH
 	for {
@@ -323,13 +323,6 @@ func main() {
 
 	//para q cargue su ip y puerto al kernel
 
-	go func() {
-		err := utils.HacerHandshakeConKernel("CPU", "127.0.0.1", 8004)
-		if err != nil {
-			logger.Logger.Error("No se pudo hacer handshake con el Kernel", "error", err)
-		}
-	}()
-
 	if len(os.Args) < 2 {
 		log.Fatal("Debe pasar el ID de la CPU como argumento ")
 	}
@@ -340,6 +333,12 @@ func main() {
 	config := utils.CargarConfig("cpu/config.json")
 	globals.ConfigCPU = &config
 
+	go func() {
+		err := utils.HacerHandshakeConKernel("CPU", globals.ConfigCPU.IPCPU, globals.ConfigCPU.PuertoCPU)
+		if err != nil {
+			logger.Logger.Error("No se pudo hacer handshake con el Kernel", "error", err)
+		}
+	}()
 	puertoCPU = config.PuertoCPU
 	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
 
@@ -354,12 +353,13 @@ func main() {
 	// Realizar handshake con el Kernel
 	handshake := map[string]interface{}{
 		"modulo": "CPU",
-		"ip":     "127.0.0.1",
+		"ip":     "127.0.0.1", //Es el IP propio del módulo //Luego hacer con lo mismo que IO que saca su propio IP
 		"puerto": puertoCPU,
 		"id":     idCPU,
 	}
 	jsonData, _ := json.Marshal(handshake)
-	http.Post("http://localhost:8001/handshake", "application/json", bytes.NewBuffer(jsonData))
+	url := fmt.Sprintf("http://%s:%d/handshake", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
+	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 
 	http.HandleFunc("/handshake", manejarHandshake)
 	// http.HandleFunc("/instruccion", manejarInstruccion) //Creo que nunca se usa //Prueba
@@ -369,4 +369,5 @@ func main() {
 	if err := http.ListenAndServe(":8004", nil); err != nil {
 		log.Fatal("No se pudo iniciar el servidor CPU: ", err)
 	}
+
 }

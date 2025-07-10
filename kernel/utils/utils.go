@@ -122,10 +122,15 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		globals.EstadoCPUs[clave] <- struct{}{} // la CPU está libre
 
 	case "IO":
-		globals.IOSRegistrados[datos.NombreDispositivo] = globals.DispositivoIO{
+		nuevaIO := globals.DispositivoIO{
 			IP:     datos.IP,
 			Puerto: datos.Puerto,
+			Nombre: datos.NombreDispositivo,
 		}
+
+		globals.IOSRegistrados = append(globals.IOSRegistrados, nuevaIO)
+		fmt.Println("Los globals registrados son:", globals.IOSRegistrados)
+
 		log.Printf(" IO registrado: %s (%s:%d)", datos.NombreDispositivo, datos.IP, datos.Puerto)
 	}
 
@@ -209,7 +214,7 @@ func EnviarProcesoAMemoria(pid int, tamanio int, archivo string) {
 	}
 
 	// Construir URL a Memoria
-	url := "http://localhost:8002/init" // a borrar. queremos que no esten hardcodeadas
+	url := fmt.Sprintf("http://%s:%d/init", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 	//url := fmt.Sprintf("http://%s:%d/init", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
 	// Hacer POST
@@ -802,8 +807,50 @@ func EnviarInterrupcionCPU(idCPU string) {
 // -----------------------------------------------------------------------------
 // running-->blocked
 // -----------------------------------------------------------------------------
+func DispositivoConectado(dispositivo string) bool {
+	for _, disp := range globals.IOSRegistrados {
+		if disp.Nombre == dispositivo {
+			return true
+		}
+	}
+	return false
+}
 
-func EnviarIO(puerto string, ip string, dispositivo string, pid int, tiempo int) {
+func DatosDispositivoLibre(dispositivo string) (string, int) {
+	for _, disp := range globals.IOSRegistrados {
+		if disp.Nombre == dispositivo && !disp.Ocupado {
+			return disp.IP, disp.Puerto
+		}
+	}
+	for _, disp := range globals.IOSRegistrados {
+		if disp.Nombre == dispositivo {
+			return disp.IP, disp.Puerto
+		}
+	}
+	return "", 0
+}
+
+// Para quitar de los dispositivos libres cuando se desconecta el IO
+func QuitarDispositivo(s []globals.DispositivoIO, nombre string, ip string, puerto int) []globals.DispositivoIO {
+	for i, disp := range s {
+		if disp.Nombre == nombre && disp.IP == ip && disp.Puerto == puerto {
+			fmt.Println("Dispositivo Quitado")
+			s = append(s[:i], s[i+1:]...)
+			return s
+		}
+	}
+	return s
+}
+
+func CambiarOcupadoIO(nombre string, ip string, puerto int) {
+	for i, disp := range globals.IOSRegistrados {
+		if disp.Nombre == nombre && disp.IP == ip && disp.Puerto == puerto {
+			globals.IOSRegistrados[i].Ocupado = !globals.IOSRegistrados[i].Ocupado
+		}
+	}
+}
+
+func EnviarIO(dispositivo string, pid int, tiempo int) {
 	pedido := struct {
 		PID         int    `json:"pid"`
 		Dispositivo string `json:"dispositivo"`
@@ -813,10 +860,13 @@ func EnviarIO(puerto string, ip string, dispositivo string, pid int, tiempo int)
 		Dispositivo: dispositivo,
 		Tiempo:      tiempo,
 	}
-
+	ipIOObjetivo, puertoIOObjetivo := DatosDispositivoLibre(dispositivo)
+	CambiarOcupadoIO(dispositivo, ipIOObjetivo, puertoIOObjetivo)
+	//Agregar el err
 	jsonData, _ := json.Marshal(pedido)
 	//url := fmt.Sprintf("http://%s:%d/io", ip, puerto)
-	url := "http://127.0.0.1:8003/io"
+	//dispositivosDisponibles
+	url := fmt.Sprintf("http://%s:%d/io", ipIOObjetivo, puertoIOObjetivo) //Prueba luego tendría que tomar de la lista
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		log.Println("Error al enviar IO:", err)
@@ -834,14 +884,17 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	defer muColas.Unlock()
 
 	var data struct {
-		PID int `json:"pid"`
+		PID         int    `json:"pid"`
+		Dispositivo string `json:"dispositivo"`
+		IP          string `json:"ip"`
+		Puerto      int    `json:"puerto"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
 		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
 		return
 	}
-
+	CambiarOcupadoIO(data.Dispositivo, data.IP, data.Puerto)
 	log.Printf(" Recibido FIN de IO para PID %d", data.PID)
 
 	// 1 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
@@ -890,6 +943,24 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
 	w.WriteHeader(http.StatusNotFound)
+}
+
+func MuerteIO(w http.ResponseWriter, r *http.Request) {
+	var data struct {
+		Dispositivo string `json:"io"`
+		IP          string `json:"ip"`
+		Puerto      int    `json:"puerto"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
+		return
+	}
+	//Prueba:
+	fmt.Printf("El nombre es %s, el ip es %s y el puerto es %d", data.Dispositivo, data.IP, data.Puerto)
+	globals.IOSRegistrados = QuitarDispositivo(globals.IOSRegistrados, data.Dispositivo, data.IP, data.Puerto)
+	fmt.Println("Los globals registrados son:", globals.IOSRegistrados)
+	log.Printf(" Recibido Muerte de IO para %s, %s, %d.", data.Dispositivo, data.IP, data.Puerto)
 }
 
 // -----------------------------------------------------------------------------
@@ -1029,7 +1100,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 	case "IO", "I/O":
 		// Validar que exista el dispositivo
-		if !globals.IORegistrado(datos.Dispositivo) {
+		if !DispositivoConectado(datos.Dispositivo) {
 			log.Printf("Dispositivo IO inválido solicitado: %s", datos.Dispositivo)
 			proceso.CambiarEstado("EXIT")
 			LogFinProceso(proceso.PID)
@@ -1052,7 +1123,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		ColaBlocked = append(ColaBlocked, proceso)
 		ColasBlockedPorDispositivo[datos.Dispositivo] = append(ColasBlockedPorDispositivo[datos.Dispositivo], proceso)
 		// Enviar al módulo IO
-		go EnviarIO(datos.Puerto, datos.CPU, datos.Dispositivo, datos.PID, datos.Tiempo)
+		go EnviarIO(datos.Dispositivo, datos.PID, datos.Tiempo)
 		// Loguear el motivo del bloqueo
 		log.Printf("Proceso PID %d bloqueado por IO %s", datos.PID, datos.Dispositivo)
 		LogBloqueoIO(proceso.PID, datos.Dispositivo)
@@ -1200,7 +1271,7 @@ func iniciarTimerSuspension(p *PCB) {
 }
 
 func NotificarSuspensionAMemoria(p *PCB) {
-	url := "http://127.0.0.1:8002/suspender"
+	url := fmt.Sprintf("http://%s:%d/suspender", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
 	body, _ := json.Marshal(map[string]int{"pid": p.PID})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
@@ -1217,7 +1288,7 @@ func NotificarSuspensionAMemoria(p *PCB) {
 func NotificarFinProcesoAMemoria(pid int) {
 	log.Printf("⚡️ Notificando fin de PID %d a Memoria", pid)
 
-	url := "http://127.0.0.1:8002/finalizar"
+	url := fmt.Sprintf("http://%s:%d/finalizar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
 	body, _ := json.Marshal(map[string]int{"pid": pid})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
@@ -1278,7 +1349,7 @@ func VerificarAdmisiones() {
 }
 
 func HayEspacioParaProceso(tamanio int) bool {
-	url := "http://127.0.0.1:8002/puedo_almacenar"
+	url := fmt.Sprintf("http://%s:%d/puedo_almacenar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
 	body, _ := json.Marshal(map[string]int{"tamanio": tamanio})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
@@ -1301,7 +1372,7 @@ func HayEspacioParaProceso(tamanio int) bool {
 
 func HayMemoriaDisponible() bool {
 	// URL del endpoint de Memoria que responde si hay espacio
-	url := "http://127.0.0.1:8002/hay_memoria"
+	url := fmt.Sprintf("http://%s:%d/hay_memoria", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
 	// Realizar la solicitud GET
 	resp, err := http.Get(url)
@@ -1327,7 +1398,7 @@ func HayMemoriaDisponible() bool {
 }
 
 func TraerDeSwapAMemoria(p *PCB) bool {
-	url := "http://127.0.0.1:8002/restaurar"
+	url := fmt.Sprintf("http://%s:%d/restaurar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
 	body, _ := json.Marshal(map[string]int{"pid": p.PID})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
@@ -1341,7 +1412,7 @@ func TraerDeSwapAMemoria(p *PCB) bool {
 }
 
 func CargarEnMemoria(p *PCB) bool {
-	url := "http://127.0.0.1:8002/des_suspender"
+	url := fmt.Sprintf("http://%s:%d/des_suspender", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
 	body, _ := json.Marshal(map[string]int{"pid": p.PID})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))

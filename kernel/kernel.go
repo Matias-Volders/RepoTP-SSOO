@@ -57,6 +57,7 @@ func main() {
 	http.HandleFunc("/iniciar_proceso", utils.IniciarProcesoHandler)
 	http.HandleFunc("/init_lote", utils.IniciarLoteHandler)
 	http.HandleFunc("/io_finalizado", utils.IoFinalizadoHandler)
+	http.HandleFunc("/io_muere", utils.MuerteIO)
 	http.HandleFunc("/cpu_finalizo", utils.ProcesoDesdeCPUHandler)
 	http.HandleFunc("/creando_con_init_proc", utils.ManejarInitProc)
 	http.HandleFunc("/interrumpir", utils.ManejarInterrupcion)

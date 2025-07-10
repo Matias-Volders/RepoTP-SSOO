@@ -95,7 +95,7 @@ func HacerHandshakeConKernel(modulo string, ip string, puerto int) error {
 		return fmt.Errorf("error serializando handshake: %w", err)
 	}
 
-	url := "http://127.0.0.1:8001/handshake" // IP y puerto del Kernel ACORDARSO DE PASARLO BIEN
+	url := fmt.Sprintf("http://%s:%d/handshake", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel) // IP y puerto del Kernel ACORDARSO DE PASARLO BIEN
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return fmt.Errorf("no se pudo contactar al Kernel: %w", err)

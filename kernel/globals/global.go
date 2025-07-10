@@ -21,17 +21,27 @@ var MemoriaListo = make(chan struct{}) //canal para desbloquear el proceso inici
 var IPIO string
 var PuertoIO int
 
-type DispositivoIO struct {
-	IP     string
-	Puerto int
-}
+/*
+	type DispositivoIO struct {
+		IP     string
+		Puerto int
+	}
 
 var IOSRegistrados = make(map[string]DispositivoIO)
 
-func IORegistrado(nombre string) bool {
-	_, ok := IOSRegistrados[nombre]
-	return ok
+	func IORegistrado(nombre string) bool {
+		_, ok := IOSRegistrados[nombre]
+		return ok
+	}
+*/
+type DispositivoIO struct {
+	IP      string
+	Puerto  int
+	Nombre  string
+	Ocupado bool
 }
+
+var IOSRegistrados = []DispositivoIO{}
 
 type CPURegistrada struct {
 	IP     string
@@ -39,4 +49,4 @@ type CPURegistrada struct {
 }
 
 var CPUsConectadas = make(map[string]CPURegistrada) // key = ID tipo "CPU1", "CPU2"
-var EstadoCPUs = make(map[string]chan struct{}) // clave = "ip:puerto"
+var EstadoCPUs = make(map[string]chan struct{})     // clave = "ip:puerto"
