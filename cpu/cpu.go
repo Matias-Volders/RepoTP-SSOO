@@ -151,39 +151,38 @@ func ejecutarPCB(pcb *utils.PCB) {
 			}
 			direccionLogica, _ := strconv.Atoi(instr.Operandos[0])
 			tamanio, _ := strconv.Atoi(instr.Operandos[1])
+
 			direccionFisica, err := TraducirDireccion(pcb.PID, direccionLogica)
 			if err != nil {
 				logger.Logger.Error("Error en traducción para READ", "error", err)
 				break
 			}
-			url := fmt.Sprintf("%s/leer?pid=%d&direccion=%d&tamanio=%d", memoriaURL, pcb.PID, direccionFisica, tamanio)
-			resp, err := http.Get(url)
+
+			// DEBUG para ver si la llamada se está preparando bien
+			logger.Debugf("DEBUG - READ - Enviando a Memoria: PID=%d, Dirección=%d, Tamaño=%d", pcb.PID, direccionFisica, tamanio)
+
+			url := fmt.Sprintf("%s/lectura", memoriaURL)
+			cuerpo := map[string]interface{}{
+				"pid":       pcb.PID,
+				"direccion": direccionFisica,
+				"tamanio":   tamanio,
+			}
+			jsonData, _ := json.Marshal(cuerpo)
+			resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 			if err != nil {
-				logger.Logger.Error("Error al hacer GET a Memoria en READ", "error", err)
+				logger.Logger.Error("Error al hacer POST a Memoria en READ", "error", err)
 				break
 			}
 			defer resp.Body.Close()
+
 			var resultado struct {
 				Valor string `json:"valor"`
 			}
 			json.NewDecoder(resp.Body).Decode(&resultado)
+
 			logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, resultado.Valor))
 
-			//logger.Debugf("READ - PID: %d - Dir. lógica: %d, Tamaño: %s", pcb.PC, direccionLogica, tamanio)
-			//logger.Debugf("READ - Dir. física traducida: %d", direccionFisica)
-			//logger.Debugf("READ - Valor recibido: %s", resultado.Valor)
 			pcb.PC++
-			// Check Interrupt
-			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
-			if err != nil {
-				logger.Logger.Error("Error al verificar interrupción", "error", err)
-			}
-			if interrumpido {
-				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
-				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
-				return
-			}
 
 		case "WRITE":
 			if len(instr.Operandos) < 2 {
@@ -200,14 +199,16 @@ func ejecutarPCB(pcb *utils.PCB) {
 				break
 			}
 
-			url := fmt.Sprintf("%s/escribir", memoriaURL)
+			url := fmt.Sprintf("%s/escritura", memoriaURL)
 			cuerpo := map[string]interface{}{
 				"pid":       pcb.PID,
 				"direccion": direccionFisica,
-				"valor":     valor,
+				"tamanio":   len(valor),
+				"contenido": valor,
 			}
 			jsonData, _ := json.Marshal(cuerpo)
 			resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+
 			if err != nil {
 				logger.Logger.Error("Error al hacer POST a Memoria en WRITE", "error", err)
 				break

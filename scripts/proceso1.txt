@@ -1,9 +1,4 @@
-NO_OP
-NO_OP
-INIT_PROC scripts/proceso_corto.txt 32
-INIT_PROC scripts/proceso_largo.txt 64
-NO_OP
-INIT_PROC scripts/proceso_medio.txt 48
-IO PANTALLA 7000
-NO_OP
+NOOP
+WRITE 256 hola
+READ 256 4
 EXIT

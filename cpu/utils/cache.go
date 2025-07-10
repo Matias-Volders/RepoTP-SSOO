@@ -15,6 +15,7 @@ import (
 type EntradaCache struct {
 	PID          int    // Identificador del proceso al que pertenece
 	NumeroPagina int    // Número de página lógica
+	Marco        int    // Marco fisico
 	Contenido    []byte // Contenido de la página
 	Modificada   bool   // Bit de “dirty”: si se escribió, hay que hacer write-back
 	Usada        bool   // Bit de uso para CLOCK / CLOCK-M
@@ -63,13 +64,14 @@ func (cache *CachePaginas) Buscar(pid, pagina int) (*EntradaCache, bool) {
 
 // Inserta una nueva página en la caché.
 // Si está llena, llama a reemplazarEntrada.
-func (cache *CachePaginas) Agregar(pid, pagina int, contenido []byte) (*EntradaCache, bool) {
+func (cache *CachePaginas) Agregar(pid, pagina, marco int, contenido []byte) (*EntradaCache, bool) {
 	cache.mutex.Lock()
 	defer cache.mutex.Unlock()
 
 	nueva := &EntradaCache{
 		PID:          pid,
 		NumeroPagina: pagina,
+		Marco:        marco,
 		Contenido:    contenido,
 		Modificada:   false,
 		Usada:        true,
@@ -139,7 +141,7 @@ func (cache *CachePaginas) avanzarClock(n int) {
 // writeBackSiNecesario envía la página modificada a Memoria antes de reemplazarla.
 func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
 	if e.Modificada {
-		direccionFisica := e.NumeroPagina * 256 // ⚠️ usar tamanioPagina real si está parametrizado
+		direccionFisica := e.Marco * 256 // ⚠️ usar tamanioPagina real si está parametrizado
 
 		body := map[string]interface{}{
 			"pid":       e.PID,
@@ -157,7 +159,7 @@ func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
 		}
 		defer resp.Body.Close()
 
-		logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco)))
+		//logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco))
 	}
 }
 

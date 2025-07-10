@@ -35,20 +35,21 @@ var processMemoryMap = make(map[int]*ProcesoMemoria)
 // =============================
 
 type Config struct {
-	PortMemory     int    `json:"puerto_memoria"`
-	IPMemory       string `json:"ip_memoria"`
-	TamanioMemoria int    `json:"tamanio_de_memoria"`
-	PageSize       int    `json:"page_size"`
-	EntriesPerPage int    `json:"entries_per_page"`
-	NumberOfLevels int    `json:"number_of_levels"`
-	MemoryDelay    int    `json:"memory_delay"`
-	SwapfilePath   string `json:"swapfile_path"`
-	SwapDelay      int    `json:"swap_delay"`
-	LogLevel       string `json:"log_level"`
-	DumpPath       string `json:"dump_path"`
-	ScriptsPath    string `json:"scripts_path"`
-	IPKernel       string `json:"ip_kernel"`
-	PuertoKernel   int    `json:"puerto_kernel"`
+	PortMemory      int    `json:"puerto_memoria"`
+	IPMemory        string `json:"ip_memoria"`
+	TamanioMemoria  int    `json:"tamanio_de_memoria"`
+	PageSize        int    `json:"page_size"`
+	EntriesPerPage  int    `json:"entries_per_page"`
+	NumberOfLevels  int    `json:"number_of_levels"`
+	MemoryDelay     int    `json:"memory_delay"`
+	SwapfilePath    string `json:"swapfile_path"`
+	SwapDelay       int    `json:"swap_delay"`
+	LogLevel        string `json:"log_level"`
+	DumpPath        string `json:"dump_path"`
+	ScriptsPath     string `json:"scripts_path"`
+	IPKernel        string `json:"ip_kernel"`
+	PuertoKernel    int    `json:"puerto_kernel"`
+	RetardoAccesoTP int    `json:"retardo_acceso_tp"`
 }
 type respuestaDisponibilidad struct {
 	Disponible bool `json:"disponible"`
@@ -92,8 +93,17 @@ type ProcesoMemoria struct {
 
 // Estructura para manejar solicitudes de lectura de memoria
 type LecturaMemoria struct {
-	Direccion int `json:"direccion"`
+	Direccion int `json:"direccion"` //FISICA
 	PID       int `json:"pid"`
+	Tamanio   int `json:"tamanio"`
+}
+
+// Estructura para manejar solicitudes de escritura de memoria
+type EscrituraMemoria struct {
+	PID       int    `json:"pid"`
+	Direccion int    `json:"direccion"` // FÍSICA
+	Tamanio   int    `json:"tamanio"`
+	Contenido string `json:"contenido"`
 }
 
 // FetchRequest representa una solicitud de instrucción
@@ -170,6 +180,7 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 
 	// Confirmación al Kernel
 	w.Header().Set("Content-Type", "application/json")
+	// ⚠️ En entrega final, cambiar esta respuesta por: w.Write([]byte("OK"))
 	json.NewEncoder(w).Encode(map[string]string{
 		"mensaje": fmt.Sprintf("Proceso PID %d aceptado", req.PID),
 	})
@@ -184,24 +195,21 @@ func HandlerHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 // Handler para /lectura
 func HandlerLectura(w http.ResponseWriter, r *http.Request) {
 	var pedido LecturaMemoria
-	err := json.NewDecoder(r.Body).Decode(&pedido)
-	if err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&pedido); err != nil {
 		http.Error(w, "Error al decodificar el JSON", http.StatusBadRequest)
 		return
 	}
-
-	direccionFisica, err := TraducirDireccionLogica(pedido.PID, pedido.Direccion)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if pedido.Tamanio <= 0 {
+		http.Error(w, "Tamaño inválido", http.StatusBadRequest)
 		return
 	}
-
-	if direccionFisica < 0 || direccionFisica >= len(EspacioUsuario) {
+	if pedido.Direccion < 0 || pedido.Direccion+pedido.Tamanio > len(EspacioUsuario) {
 		http.Error(w, "Dirección fuera de rango", http.StatusBadRequest)
 		return
 	}
 
-	valor := EspacioUsuario[direccionFisica]
+	valores := make([]byte, pedido.Tamanio)
+	copy(valores, EspacioUsuario[pedido.Direccion:pedido.Direccion+pedido.Tamanio])
 
 	// Métricas
 	if m, ok := metricasPorPID[pedido.PID]; ok {
@@ -210,49 +218,34 @@ func HandlerLectura(w http.ResponseWriter, r *http.Request) {
 
 	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
 
-	// Log obligatorio
-	Logger.Info(fmt.Sprintf("## PID: %d - Lectura - Dir. Física: %d - Tamaño: 1", pedido.PID, direccionFisica))
+	Logger.Info(fmt.Sprintf("## PID: %d - Lectura - Dir. Física: %d - Tamaño: %d", pedido.PID, pedido.Direccion, pedido.Tamanio))
 
-	// Respuesta clara
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"direccion_fisica": direccionFisica,
-		"valor":            valor,
+		"direccion_fisica": pedido.Direccion,
+		"valor":            string(valores),
 	})
+
 }
 
 // Handler para /escritura
 func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
-	type Request struct {
-		PID       int    `json:"pid"`
-		Direccion int    `json:"direccion"` // lógica
-		Tamanio   int    `json:"tamanio"`
-		Contenido string `json:"contenido"`
-	}
+	var req EscrituraMemoria
 
-	var req Request
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Formato inválido", http.StatusBadRequest)
 		return
 	}
 
-	direccionFisica, err := TraducirDireccionLogica(req.PID, req.Direccion)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	if direccionFisica < 0 || direccionFisica+req.Tamanio > len(EspacioUsuario) {
+	if req.Direccion < 0 || req.Direccion+req.Tamanio > len(EspacioUsuario) {
 		http.Error(w, "Overflow de memoria", http.StatusBadRequest)
 		return
 	}
 
-	contenido := []byte(req.Contenido)
-	if len(contenido) > req.Tamanio {
-		contenido = contenido[:req.Tamanio]
-	}
+	contenido := make([]byte, req.Tamanio)
+	copy(contenido, []byte(req.Contenido))
 
-	copy(EspacioUsuario[direccionFisica:direccionFisica+req.Tamanio], contenido)
+	copy(EspacioUsuario[req.Direccion:req.Direccion+req.Tamanio], contenido)
 
 	if m, ok := metricasPorPID[req.PID]; ok {
 		m.Escrituras++
@@ -260,7 +253,7 @@ func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
 
 	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
 
-	Logger.Info(fmt.Sprintf("## PID: %d - Escritura - Dir. Física: %d - Tamaño: %d", req.PID, direccionFisica, req.Tamanio))
+	Logger.Info(fmt.Sprintf("## PID: %d - Escritura - Dir. Física: %d - Tamaño: %d", req.PID, req.Direccion, req.Tamanio))
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
@@ -287,6 +280,9 @@ func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 
 	instruccion := instrucciones[req.PC]
 	Logger.Info(fmt.Sprintf("## PID: %d - Obtener instrucción: %d - Instrucción: %s", req.PID, req.PC, instruccion))
+	if m, ok := metricasPorPID[req.PID]; ok {
+		m.Instrucciones++
+	}
 
 	// Respuesta clara y estándar
 	w.Header().Set("Content-Type", "application/json")
@@ -315,6 +311,9 @@ func HandlerFinalizar(w http.ResponseWriter, r *http.Request) {
 
 	// Eliminar tabla de páginas
 	delete(PageTables, req.PID)
+	if _, ok := swapIndex[req.PID]; ok {
+		delete(swapIndex, req.PID)
+	}
 
 	// 💥 LIBERAR espacio de usuario
 	//espacioLibre += tamañoPorPID[req.PID]
@@ -351,25 +350,6 @@ func HandlerSuspender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Write([]byte("OK"))
-}
-func HandlerDesSuspender(w http.ResponseWriter, r *http.Request) {
-	var data struct {
-		PID     int `json:"pid"`
-		Paginas int `json:"paginas"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
-		http.Error(w, "JSON inválido", http.StatusBadRequest)
-		return
-	}
-
-	err := RestaurarProceso(data.PID, data.Paginas)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Error al restaurar: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	fmt.Fprintf(w, "Proceso %d restaurado correctamente", data.PID)
 }
 
 // Handler para /restaurar
@@ -419,19 +399,19 @@ func HandlerTraducir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Simulamos que el número de marco es igual al número de página por ahora
-	// En tu implementación real, esto debería hacer lookup en la tabla de páginas
-	tabla := PageTables[req.PID]
-	if tabla == nil {
-		http.Error(w, fmt.Sprintf("No existe tabla de páginas para el PID %d", req.PID), http.StatusNotFound)
+	// Convertimos la página a dirección lógica
+	pageSize := config.PageSize
+	direccionLogica := req.Pagina * pageSize
+
+	// Usamos la función real de traducción
+	direccionFisica, err := TraducirDireccionLogica(req.PID, direccionLogica)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Error al traducir: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	marco, err := obtenerMarcoDePagina(tabla, req.Pagina)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Error al traducir página: %v", err), http.StatusInternalServerError)
-		return
-	}
+	// Devolvemos solo el marco (no el offset)
+	marco := direccionFisica / pageSize
 
 	resp := map[string]int{"marco": marco}
 	w.Header().Set("Content-Type", "application/json")
@@ -561,21 +541,29 @@ func estaFrameOcupado(frame int) bool {
 // Devuelve todos los marcos usados por una tabla
 func recolectarFrames(tabla *TablaDePaginas) []int {
 	var frames []int
+	vistos := make(map[int]bool)
 
-	if tabla == nil {
-		return frames
-	}
+	var recolectar func(*TablaDePaginas)
+	recolectar = func(tabla *TablaDePaginas) {
+		if tabla == nil {
+			return
+		}
 
-	for _, entrada := range tabla.Entradas {
-		if entrada != nil && entrada.Presente {
-			frames = append(frames, entrada.Frame)
+		for _, entrada := range tabla.Entradas {
+			if entrada != nil && entrada.Presente {
+				if !vistos[entrada.Frame] {
+					frames = append(frames, entrada.Frame)
+					vistos[entrada.Frame] = true
+				}
+			}
+		}
+
+		for _, sub := range tabla.SubTablas {
+			recolectar(sub)
 		}
 	}
 
-	for _, sub := range tabla.SubTablas {
-		frames = append(frames, recolectarFrames(sub)...)
-	}
-
+	recolectar(tabla)
 	return frames
 }
 
@@ -603,10 +591,12 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 		return -1, fmt.Errorf("no hay tabla de páginas para PID %d", pid)
 	}
 
-	metricasPorPID[pid].AccesosTP += numLevels
-
 	// Recorrer niveles de tablas
 	for i := 0; i < numLevels-1; i++ {
+		//No aclara la consigna donde sacar el retardo de acceso a tabla de paginas
+		time.Sleep(time.Duration(config.RetardoAccesoTP) * time.Millisecond)
+		metricasPorPID[pid].AccesosTP++
+
 		sub := tabla.SubTablas[indices[i]]
 		if sub == nil {
 			return -1, fmt.Errorf("subtabla faltante en nivel %d para índice %d", i, indices[i])
@@ -614,6 +604,8 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 		Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d", pid, i, indices[i]))
 		tabla = sub
 	}
+	time.Sleep(time.Duration(config.RetardoAccesoTP) * time.Millisecond)
+	metricasPorPID[pid].AccesosTP++
 	Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d",
 		pid, numLevels-1, indices[numLevels-1]))
 
@@ -663,34 +655,6 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 	numeroMarco := entradaFinal.Frame
 	direccionFisica := numeroMarco*config.PageSize + desplazamiento
 	return direccionFisica, nil
-}
-
-// Devuelve el número de marco asociado a una página lógica del proceso, si está presente en memoria.
-func obtenerMarcoDePagina(tabla *TablaDePaginas, numPagina int) (int, error) {
-	niveles := config.NumberOfLevels
-	entriesPerPage := config.EntriesPerPage
-
-	// Calcular índices por nivel
-	indices := make([]int, niveles)
-	for i := 0; i < niveles; i++ {
-		potencia := int(math.Pow(float64(entriesPerPage), float64(niveles-i-1)))
-		indices[i] = (numPagina / potencia) % entriesPerPage
-	}
-
-	for i := 0; i < niveles-1; i++ {
-		sub := tabla.SubTablas[indices[i]]
-		if sub == nil {
-			return -1, fmt.Errorf("subtabla faltante en nivel %d para índice %d", i, indices[i])
-		}
-		tabla = sub
-	}
-
-	entradaFinal := tabla.Entradas[indices[niveles-1]]
-	if entradaFinal == nil || !entradaFinal.Presente {
-		return -1, fmt.Errorf("entrada de página no presente")
-	}
-
-	return entradaFinal.Frame, nil
 }
 
 //SWAPPING
@@ -754,6 +718,10 @@ func LeerDeSwap(pid int, offset int) []byte {
 
 // Guarda el contenido del proceso en el archivo swap
 func SuspenderProceso(pid int) error {
+	Logger.Info("📥 Pedido de suspensión recibido",
+		slog.Int("PID", pid),
+	)
+
 	tabla := PageTables[pid]
 	if tabla == nil {
 		return fmt.Errorf("no hay tabla de páginas para PID %d", pid)
@@ -781,7 +749,7 @@ func SuspenderProceso(pid int) error {
 		if err != nil {
 			return fmt.Errorf("error al escribir en swap: %v", err)
 		}
-
+		metricasPorPID[pid].SwapOut++
 		Logger.Info("SWAP escritura",
 			slog.Int("PID", pid),
 			slog.Int("Frame", frame),
@@ -850,6 +818,7 @@ func RestaurarProceso(pid int, cantPaginas int) error {
 	Logger.Info("Proceso restaurado desde SWAP",
 		slog.Int("PID", pid),
 	)
+	delete(swapIndex, pid)
 	return nil
 }
 

@@ -34,7 +34,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	// 1. Buscar en la caché de páginas
 	if entrada, ok := utils.CacheGlobal.Buscar(pid, pagina); ok {
 		logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Hit - Pagina: %d", pid, pagina))
-		direccionFisica := entrada.NumeroPagina*tamanioPagina + desplazamiento
+		direccionFisica := entrada.Marco*tamanioPagina + desplazamiento
 		logger.Debugf("PID: %d - Dirección física (por caché): %d", pid, direccionFisica)
 		return direccionFisica, nil
 	}
@@ -60,7 +60,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 
 	// 3. Simular carga de contenido para agregar a la caché
 	contenidoSimulado := make([]byte, tamanioPagina)
-	victima, reemplazo := utils.CacheGlobal.Agregar(pid, pagina, contenidoSimulado)
+	victima, reemplazo := utils.CacheGlobal.Agregar(pid, pagina, marco, contenidoSimulado)
 	if reemplazo && victima.Modificada {
 		logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco))
 	}
@@ -69,7 +69,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	// 4. Dirección física final
 	direccionFisica := marco*tamanioPagina + desplazamiento
 	logger.Debugf("PID: %d - Dirección física final: %d (Marco %d + Desplazamiento %d)", pid, direccionFisica, marco, desplazamiento)
-
+	logger.Debugf("DEBUG - TraducirDireccion (CPU): PID=%d, Dir.Log=%d, Página=%d, Marco=%d, Dir.Fis=%d", pid, direccionLogica, pagina, marco, direccionFisica)
 	return direccionFisica, nil
 }
 
