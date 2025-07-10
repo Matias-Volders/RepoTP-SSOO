@@ -1,4 +1,7 @@
-NOOP
-WRITE 256 hola
-READ 256 4
+NO_OP
+INIT_PROC scripts/proceso_corto.txt 32
+NO_OP
+IO PANTALLA 4000
+NO_OP
+NO_OP
 EXIT

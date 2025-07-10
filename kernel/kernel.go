@@ -61,6 +61,8 @@ func main() {
 	http.HandleFunc("/cpu_finalizo", utils.ProcesoDesdeCPUHandler)
 	http.HandleFunc("/creando_con_init_proc", utils.ManejarInitProc)
 	http.HandleFunc("/interrumpir", utils.ManejarInterrupcion)
+	http.HandleFunc("/syscall/dump", utils.HandlerSyscallDump)
+
 
 	//  Levantar servidor HTTP
 	go func() {

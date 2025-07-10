@@ -262,12 +262,11 @@ func ejecutarPCB(pcb *utils.PCB) {
 		case "DUMP":
 			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil)
-			return
 
 		case "INIT_PROC":
 			if len(instr.Operandos) < 2 {
 				logger.Logger.Error("INIT_PROC mal formada", "operandos", instr.Operandos)
-				break
+				return
 			}
 			archivo := instr.Operandos[0]
 			tamanio := instr.Operandos[1]
@@ -280,8 +279,6 @@ func ejecutarPCB(pcb *utils.PCB) {
 			jsonData, _ := json.Marshal(data)
 			http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 			pcb.PC++
-			return
-
 		default:
 			logger.Debugf("Instrucción no reconocida: %s", instr.Nombre)
 		}

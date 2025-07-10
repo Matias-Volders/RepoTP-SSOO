@@ -1162,6 +1162,123 @@ func SolicitarDumpAMemoria() {
 	log.Printf(" Dump solicitado a Memoria")
 }
 
+// HandlerSyscallDump maneja POST /syscall/dump
+// Recibe el PID que pide el DUMP, bloquea el proceso,
+// le pide a Memoria que haga el dump, y luego lo desbloquea o pasa a EXIT.
+
+// SolicitarDumpEnMemoria pide a Memoria que haga un dump de este PID.
+// Devuelve true si la memoria responde OK, false si no.
+func SolicitarDumpEnMemoria(pid int) bool {
+	url := fmt.Sprintf("http://%s:%d/dump", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
+
+	body, _ := json.Marshal(map[string]int{"pid": pid})
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
+	if err != nil {
+		log.Printf("❌ Error al pedir dump a Memoria: %v", err)
+		return false
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("❌ Memoria devolvió error al hacer dump para PID %d", pid)
+		return false
+	}
+
+	log.Printf("✅ Dump solicitado exitosamente a Memoria para PID %d", pid)
+	return true
+}
+
+func HandlerSyscallDump(w http.ResponseWriter, r *http.Request) {
+	var datos struct {
+		PID int `json:"pid"`
+	}
+
+	// Decodificar JSON {"pid": ...}
+	if err := json.NewDecoder(r.Body).Decode(&datos); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+
+	pid := datos.PID
+
+	log.Printf("🟢 [Syscall DUMP] Recibido pedido de DUMP_MEMORY para PID=%d", pid)
+
+	// Buscar el PCB en ejecución
+	var proceso *PCB
+	var claveCPU string
+
+	// Buscar en las CPUs conectadas cuál tiene este PID
+	muProcesosEnEjecucion.Lock()
+	for clave, p := range ProcesosEnEjecucion {
+		if p.PID == pid {
+			proceso = p
+			claveCPU = clave
+			break
+		}
+	}
+	muProcesosEnEjecucion.Unlock()
+
+	if proceso == nil {
+		http.Error(w, fmt.Sprintf("PID %d no está en ejecución", pid), http.StatusNotFound)
+		log.Printf("❌ PID %d no encontrado en ejecución para DUMP", pid)
+		return
+	}
+
+	// Cambiar a estado BLOCKED (lo "bloquea" esperando el dump)
+	proceso.CambiarEstado("BLOCKED")
+
+	// Quitarlo de ejecución
+	muProcesosEnEjecucion.Lock()
+	delete(ProcesosEnEjecucion, claveCPU)
+	muProcesosEnEjecucion.Unlock()
+
+	// Devolver el token de CPU
+	select {
+	case CPUsDisponibles <- struct{}{}:
+		log.Printf("✅ Token devuelto a CPUsDisponibles (DUMP)")
+	default:
+		log.Printf("⚠️ CPUsDisponibles ya estaba lleno (DUMP)")
+	}
+
+	// Liberar semáforo por CPU
+	if sem, ok := globals.EstadoCPUs[claveCPU]; ok {
+		select {
+		case sem <- struct{}{}:
+			log.Printf("✅ CPU %s liberada correctamente (DUMP)", claveCPU)
+		default:
+			log.Printf("⚠️ CPU %s ya estaba libre (DUMP)", claveCPU)
+		}
+	}
+
+	// Ahora pedir el dump a Memoria
+	log.Printf("➡️ Solicitando dump a Memoria para PID %d", pid)
+	ok := SolicitarDumpEnMemoria(pid)
+	if !ok {
+		// En caso de error → mandar a EXIT
+		log.Printf("❌ Error al hacer dump en Memoria. PID %d va a EXIT", pid)
+		proceso.CambiarEstado("EXIT")
+		LogFinProceso(proceso.PID)
+		NotificarFinProcesoAMemoria(proceso.PID)
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprintf(w, "Error en dump. Proceso %d enviado a EXIT", pid)
+		return
+	}
+
+	// Caso OK → Desbloquear y pasar a READY
+	proceso.CambiarEstado("READY")
+
+	// Encolarlo a READY
+	muColaReady.Lock()
+	ColaReady = append(ColaReady, proceso)
+	muColaReady.Unlock()
+	CanalReady <- struct{}{}
+
+	log.Printf("✅ Dump completado. Proceso PID %d vuelto a READY", pid)
+
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintf(w, "Dump completado exitosamente para PID %d", pid)
+}
+
 func ManejarInitProc(w http.ResponseWriter, r *http.Request) {
 	var datosMap map[string]interface{}
 	if err := json.NewDecoder(r.Body).Decode(&datosMap); err != nil {
