@@ -89,9 +89,11 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 	// Reemplazo si está llena
 	var victima *list.Element
 
-	if t.reemplazo == "FIFO" {
+	switch t.reemplazo {
+	case "FIFO":
 		victima = t.entradas.Front()
-	} else if t.reemplazo == "LRU" {
+
+	case "LRU":
 		var menosUsado time.Time = time.Now()
 		for e := t.entradas.Front(); e != nil; e = e.Next() {
 			entrada := e.Value.(EntradaTLB)

@@ -64,6 +64,33 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []stri
 	fmt.Printf("datos que estamos ingresando haci el Kernel:  %v", datos)
 }
 
+type DumpMemoryRequest struct {
+	PID int `json:"pid"`
+}
+
+// kernelURL debería ser una variable global o pasada como parámetro
+func syscallDUMP(pid int, kernelURL string) error {
+	url := fmt.Sprintf("%s/syscall/dump", kernelURL)
+
+	body := DumpMemoryRequest{PID: pid}
+	jsonBody, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("error al serializar JSON: %w", err)
+	}
+
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonBody))
+	if err != nil {
+		return fmt.Errorf("error al enviar syscall DUMP_MEMORY al Kernel: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("kernel devolvió código HTTP inesperado: %d", resp.StatusCode)
+	}
+
+	return nil
+}
+
 func manejarExec(w http.ResponseWriter, r *http.Request) {
 	var tempPCB utils.PCB
 	if err := json.NewDecoder(r.Body).Decode(&tempPCB); err != nil {
@@ -105,12 +132,6 @@ func ejecutarPCB(pcb *utils.PCB) {
 		fmt.Printf("Ejecutando instrucción para PID %d: %s\n", pcb.PID, instr.Nombre)
 
 		switch instr.Nombre {
-		case "EXIT":
-			logger.Debugf("Ejecutando EXIT")
-			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil)
-			utils.TLBGlobal.LimpiarPorPID(pcb.PID)
-			utils.CacheGlobal.EliminarProceso(pcb.PID)
-			return
 
 		case "NO_OP", "NOOP":
 			logger.Debugf("Ejecutando NO_OP")
@@ -126,23 +147,6 @@ func ejecutarPCB(pcb *utils.PCB) {
 			}
 			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC, nil)
-
-		case "I/O", "IO":
-			if len(instr.Operandos) < 2 {
-				logger.Debugf("Instrucción IO sin operandos suficientes")
-				return
-			}
-			dispositivo := instr.Operandos[0]
-			tiempo, err := strconv.Atoi(instr.Operandos[1])
-			if err != nil {
-				logger.Logger.Error("Tiempo inválido en instrucción IO", "valor", instr.Operandos[1])
-				return
-			}
-			logger.Debugf("Ejecutando I/O con dispositivo: %s", dispositivo)
-			logger.Debugf("Ejecutando I/O con tiempo: %d", tiempo)
-			pcb.PC++
-			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC, instr.Operandos)
-			return
 
 		case "READ":
 			if len(instr.Operandos) < 2 {
@@ -258,10 +262,44 @@ func ejecutarPCB(pcb *utils.PCB) {
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
 				return
 			}
+			//syscalls -->
 
-		case "DUMP":
-			pcb.PC++
+		case "EXIT":
+			logger.Debugf("Ejecutando EXIT")
+			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil)
+			utils.TLBGlobal.LimpiarPorPID(pcb.PID)
+			utils.CacheGlobal.EliminarProceso(pcb.PID)
+			return
+		case "DUMP_MEMORY":
+
+			logger.Logger.Info("Solicitó syscall: DUMP_MEMORY", "pid", pcb.PID)
+
+			err := syscallDUMP(pcb.PID, kernelURL) // función que llame al Kernel
+			if err != nil {
+				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
+				// enviar proceso a EXIT
+				notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil)
+
+			}
+			// En syscall, no se suma PC porque no sigue ejecutando hasta que el Kernel lo despache de nuevo
 			notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil)
+
+		case "I/O", "IO":
+			if len(instr.Operandos) < 2 {
+				logger.Debugf("Instrucción IO sin operandos suficientes")
+				return
+			}
+			dispositivo := instr.Operandos[0]
+			tiempo, err := strconv.Atoi(instr.Operandos[1])
+			if err != nil {
+				logger.Logger.Error("Tiempo inválido en instrucción IO", "valor", instr.Operandos[1])
+				return
+			}
+			logger.Debugf("Ejecutando I/O con dispositivo: %s", dispositivo)
+			logger.Debugf("Ejecutando I/O con tiempo: %d", tiempo)
+			pcb.PC++
+			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC, instr.Operandos)
+			return
 
 		case "INIT_PROC":
 			if len(instr.Operandos) < 2 {
