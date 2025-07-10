@@ -29,7 +29,7 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 
 var puertoCPU int
 
-func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []string) {
+func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []string /*, duracion CAPAZ CONVENGA PASARLO POR PARAMETRO*/) {
 
 	fmt.Printf("Antessssssss")
 	url := "http://localhost:8001/cpu_finalizo"
@@ -40,14 +40,16 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []stri
 		PC          int    `json:"pc"`
 		CPU         string `json:"cpu"`
 		Puerto      string `json:"puerto"`
-		Dispositivo string `json:"dispositivo"` //Prueba
-		Tiempo      int    `json:"tiempo"`      //Prueba
+		Dispositivo string `json:"dispositivo"` // es para io
+		Tiempo      int    `json:"tiempo"`      // es para io
+		//Duracion  int	   `json:"duracion"`
 	}
 	datos.Motivo = motivo
 	datos.PID = pid
 	datos.PC = pc
 	datos.Puerto = strconv.Itoa(puertoCPU)
 	datos.CPU = idCPU
+	//datos.Duracion = duracion ESTO SERIA EL TIEMPO QUE ESTA (POR LO Q ENTIENDO ES DE RAFAGA)
 	if motivo == "IO" {
 		datos.Dispositivo = operandos[0]
 		logger.Debugf("Ejecutando I/O con dispositivo: %s", datos.Dispositivo)

@@ -484,7 +484,7 @@ func PlanificadorCortoPlazo() {
 	}
 }
 
-var muPlanificador sync.Mutex
+//var muPlanificador sync.Mutex
 
 func planificarFIFO() {
 	fmt.Println("\n🌀 Iniciando planificarFIFO")
@@ -955,7 +955,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		Puerto      string `json:"puerto"`
 		Dispositivo string `json:"dispositivo"` // para IO
 		Tiempo      int    `json:"tiempo"`      // para IO
-		duracion    int    `json:"duracion"`
+		Duracion    int    `json:"duracion"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&datos); err != nil {
@@ -968,36 +968,11 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	puertoInt, _ := strconv.Atoi(datos.Puerto)
 	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 	proceso := ProcesosEnEjecucion[clave]
-	if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
-		manejarDevolucionDeCPU(proceso, datos.Tiempo)
+	if (globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT") && datos.Motivo == "NOOP" { // segun lo que investigue se hace solo en noop pero me da dudas
+		manejarDevolucionDeCPU(proceso, datos.Duracion)
 	}
 
 	switch datos.Motivo {
-
-	/*case "EXIT":
-	proceso.CambiarEstado("EXIT")
-	delete(ProcesosEnEjecucion, clave) //ACA FUE EL CAMBIO PARA QUE SE RECIBA OTRO PROCESO, CLAVE POR DATOS.CPU
-	CPUsDisponibles <- struct{}{}
-
-	LogFinProceso(proceso.PID)
-
-	metricas := make(map[string]struct{ Count, Time int })
-	for estado, count := range proceso.MetricasContador {
-		metricas[estado] = struct{ Count, Time int }{
-			Count: count,
-			Time:  proceso.MetricasTiempo[estado],
-		}
-	}
-	LogMetricasEstado(proceso.PID, metricas)
-
-	globals.EstadoCPUs[clave] <- struct{}{} // Semáforo individual
-	NotificarFinProcesoAMemoria(proceso.PID)
-
-	go VerificarAdmisiones()
-	//if len(ColaReady) > 0 {
-	//CanalReady <- struct{}{}
-	//}
-	*/
 	case "EXIT":
 		proceso.CambiarEstado("EXIT")
 
