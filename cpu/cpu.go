@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	//"time"
-
 	//"io"
 	"log"
 	"net/http"
@@ -122,7 +120,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 			}
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
-				logger.Infof("## Llega interrupción al puerto Interrupt")
+				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
 				return
 			}
@@ -169,9 +167,11 @@ func ejecutarPCB(pcb *utils.PCB) {
 				Valor string `json:"valor"`
 			}
 			json.NewDecoder(resp.Body).Decode(&resultado)
-			logger.Debugf("READ - PID: %d - Dir. lógica: %d, Tamaño: %s", pcb.PC, direccionLogica, tamanio)
-			logger.Debugf("READ - Dir. física traducida: %d", direccionFisica)
-			logger.Debugf("READ - Valor recibido: %s", resultado.Valor)
+			logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, resultado.Valor))
+
+			//logger.Debugf("READ - PID: %d - Dir. lógica: %d, Tamaño: %s", pcb.PC, direccionLogica, tamanio)
+			//logger.Debugf("READ - Dir. física traducida: %d", direccionFisica)
+			//logger.Debugf("READ - Valor recibido: %s", resultado.Valor)
 			pcb.PC++
 			// Check Interrupt
 			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
@@ -180,7 +180,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 			}
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
-				logger.Infof("## Llega interrupción al puerto Interrupt")
+				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
 				return
 			}
@@ -214,10 +214,12 @@ func ejecutarPCB(pcb *utils.PCB) {
 			}
 			defer resp.Body.Close()
 
+			logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
+
 			// Logs
-			logger.Debugf("WRITE - PID: %d - Dir. lógica: %d, Valor: %s", pcb.PID, direccionLogica, valor)
-			logger.Debugf("WRITE - Dir. física traducida: %d", direccionFisica)
-			logger.Debugf("WRITE - POST enviado a Memoria en %s", url)
+			//logger.Debugf("WRITE - PID: %d - Dir. lógica: %d, Valor: %s", pcb.PID, direccionLogica, valor)
+			//logger.Debugf("WRITE - Dir. física traducida: %d", direccionFisica)
+			//logger.Debugf("WRITE - POST enviado a Memoria en %s", url)
 
 			pagina := direccionLogica / 256
 			logger.Debugf("WRITE - Página %d almacenada en caché para PID %d", pagina, pcb.PID)
@@ -230,7 +232,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 			}
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
-				logger.Infof("## Llega interrupción al puerto Interrupt")
+				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
 				return
 			}
@@ -251,7 +253,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 			}
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
-				logger.Infof("## Llega interrupción al puerto Interrupt")
+				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
 				return
 			}
@@ -259,6 +261,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 		case "DUMP":
 			pcb.PC++
 			notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil)
+			return
 
 		case "INIT_PROC":
 			if len(instr.Operandos) < 2 {
@@ -276,6 +279,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 			jsonData, _ := json.Marshal(data)
 			http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 			pcb.PC++
+			return
 
 		default:
 			logger.Debugf("Instrucción no reconocida: %s", instr.Nombre)
@@ -313,6 +317,7 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "Instrucción procesada correctamente")
 }
 */
+
 func main() {
 
 	//para q cargue su ip y puerto al kernel

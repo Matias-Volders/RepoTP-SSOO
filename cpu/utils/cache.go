@@ -52,12 +52,12 @@ func (cache *CachePaginas) Buscar(pid, pagina int) (*EntradaCache, bool) {
 	for _, e := range cache.Entradas {
 		if e.PID == pid && e.NumeroPagina == pagina {
 			e.Usada = true
-			logger.Infof("PID: %d - Cache Hit - Pagina: %d", pid, pagina)
+			logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Hit - Pagina: %d", pid, pagina))
 			return e, true
 		}
 	}
 
-	logger.Infof("PID: %d - Cache Miss - Pagina: %d", pid, pagina)
+	logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Miss - Pagina: %d", pid, pagina))
 	return nil, false
 }
 
@@ -82,7 +82,7 @@ func (cache *CachePaginas) Agregar(pid, pagina int, contenido []byte) (*EntradaC
 
 	if len(cache.Entradas) < cache.Tamanio {
 		cache.Entradas = append(cache.Entradas, nueva)
-		logger.Infof("PID: %d - Cache Add - Pagina: %d", pid, pagina)
+		logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
 		return nil, false // no hubo reemplazo
 	}
 
@@ -157,7 +157,7 @@ func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
 		}
 		defer resp.Body.Close()
 
-		logger.Infof("PID: %d - Memory Update - Página: %d - Frame: %d", e.PID, e.NumeroPagina, e.NumeroPagina)
+		logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco)))
 	}
 }
 

@@ -2,6 +2,7 @@ package utils
 
 import (
 	"container/list"
+	"fmt"
 	"sync"
 
 	"time"
@@ -48,7 +49,8 @@ func (t *TLB) Buscar(pid int, pagina int) (int, bool) {
 				entrada.UltimoUso = time.Now()
 				e.Value = entrada
 			}
-			logger.Debugf("TLB HIT - PID: %d Página: %d Marco: %d", pid, pagina, entrada.Marco)
+			logger.Logger.Info(fmt.Sprintf("PID: %d - TLB HIT - Pagina: %d", pid, pagina))
+			logger.Logger.Debug(fmt.Sprintf("TLB HIT - Marco encontrado: %d", entrada.Marco))
 			return entrada.Marco, true
 		}
 	}

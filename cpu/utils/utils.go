@@ -17,19 +17,31 @@ import (
 
 // Representa una instrucción decodificada
 type Instruccion struct {
-	Nombre    string
-	Operandos []string
+	Nombre             string
+	Operandos          []string
+	RequiereTraduccion bool
 }
 
 func Decode(linea string) Instruccion {
 	logger.Logger.Debug("Decodificando línea: " + linea)
 	partes := strings.Fields(linea)
 	if len(partes) == 0 {
-		return Instruccion{Nombre: "", Operandos: []string{}}
+		return Instruccion{Nombre: "", Operandos: []string{}, RequiereTraduccion: false}
 	}
+
+	nombre := partes[0]
+	operandos := partes[1:]
+
+	requiereTraduccion := false
+	switch nombre {
+	case "READ", "WRITE":
+		requiereTraduccion = true
+	}
+
 	return Instruccion{
-		Nombre:    partes[0],
-		Operandos: partes[1:],
+		Nombre:             nombre,
+		Operandos:          operandos,
+		RequiereTraduccion: requiereTraduccion,
 	}
 }
 
