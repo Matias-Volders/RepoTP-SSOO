@@ -266,7 +266,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 		case "INIT_PROC":
 			if len(instr.Operandos) < 2 {
 				logger.Logger.Error("INIT_PROC mal formada", "operandos", instr.Operandos)
-				return
+				break
 			}
 			archivo := instr.Operandos[0]
 			tamanio := instr.Operandos[1]
