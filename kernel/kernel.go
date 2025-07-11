@@ -61,8 +61,7 @@ func main() {
 	http.HandleFunc("/cpu_finalizo", utils.ProcesoDesdeCPUHandler)
 	http.HandleFunc("/creando_con_init_proc", utils.ManejarInitProc)
 	http.HandleFunc("/interrumpir", utils.ManejarInterrupcion)
-	http.HandleFunc("/syscall/dump", utils.HandlerSyscallDump)
-
+	http.HandleFunc("/syscall/DUMP_MEMORY", utils.HandlerSyscallDump)
 
 	//  Levantar servidor HTTP
 	go func() {
@@ -75,17 +74,21 @@ func main() {
 	}()
 
 	//  Crear Proceso Inicial
-	utils.Logger.Info("Memoria conectada. Creando proceso inicial...")
-	utils.CrearProcesoInicial(os.Args)
+	utils.Logger.Info("Memoria conectada.")
 
 	fmt.Println("Presioná ENTER para iniciar el Planificador de Largo Plazo...")
 	bufio.NewReader(os.Stdin).ReadString('\n')
 
+
+	utils.Logger.Info("Creando proceso inicial...")
+	utils.CrearProcesoInicial(os.Args)
+	
 	//  Iniciar planificadores
 	utils.Logger.Info("Iniciando planificadores")
 	go utils.PlanificadorLargoPlazo()
 	go utils.PlanificadorCortoPlazo()
 	fmt.Println(" Planificador Corto Plazo lanzado desde kernel.go") //  VERIFICACIÓN
+
 
 	//  Mantener main vivo
 	select {}
