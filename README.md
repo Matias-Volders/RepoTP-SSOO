@@ -20,3 +20,4 @@ git push origin checkpoint-{número}
 Asegúrense de que el código compila y cumple con los requisitos del checkpoint
 antes de subir el tag.
 
+Pruebita
