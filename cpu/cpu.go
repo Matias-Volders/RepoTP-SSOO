@@ -8,7 +8,6 @@ import (
 
 	//"io"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -20,7 +19,7 @@ import (
 	"github.com/sisoputnfrba/tp-golang/cpu/utils"
 )
 
-var ipcomostring string
+var idCPU string
 
 // Esta función maneja solicitudes en /handshake
 func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
@@ -28,18 +27,6 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 }
 
 var puertoCPU int
-
-func GetOutboundIP() net.IP {
-	conn, err := net.Dial("udp", "8.8.8.8:80")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer conn.Close()
-
-	localAddr := conn.LocalAddr().(*net.UDPAddr)
-
-	return localAddr.IP
-}
 
 func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []string, duracion int) {
 
@@ -60,7 +47,7 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []stri
 	datos.PID = pid
 	datos.PC = pc
 	datos.Puerto = strconv.Itoa(puertoCPU)
-	datos.CPU = ipcomostring
+	datos.CPU = idCPU
 	datos.Duracion = duracion
 	if motivo == "IO" {
 		datos.Dispositivo = operandos[0]
@@ -84,7 +71,7 @@ type DumpMemoryRequest struct {
 
 // kernelURL debería ser una variable global o pasada como parámetro
 func syscallDUMP(pid int, kernelURL string) error {
-	url := fmt.Sprintf("%s/syscall/dump", kernelURL)
+	url := fmt.Sprintf("%s/syscall/DUMP_MEMORY", kernelURL)
 
 	body := DumpMemoryRequest{PID: pid}
 	jsonBody, err := json.Marshal(body)
@@ -122,6 +109,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 func ejecutarPCB(pcb *utils.PCB) {
 	memoriaURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 	kernelURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
+
 	start := time.Now()
 	// 1. FETCH
 	for {
@@ -291,20 +279,17 @@ func ejecutarPCB(pcb *utils.PCB) {
 			utils.CacheGlobal.EliminarProceso(pcb.PID)
 			return
 		case "DUMP_MEMORY":
-
 			logger.Logger.Info("Solicitó syscall: DUMP_MEMORY", "pid", pcb.PID)
 
-			err := syscallDUMP(pcb.PID, kernelURL) // función que llame al Kernel
+			err := syscallDUMP(pcb.PID, kernelURL)
 			if err != nil {
 				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
-				// enviar proceso a EXIT
+
 				duracion := int(time.Since(start).Milliseconds())
 				notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil, duracion)
-
+				return
 			}
-			// En syscall, no se suma PC porque no sigue ejecutando hasta que el Kernel lo despache de nuevo
-			duracion := int(time.Since(start).Milliseconds())
-			notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil, duracion)
+			return
 
 		case "I/O", "IO":
 			if len(instr.Operandos) < 2 {
@@ -382,29 +367,21 @@ func main() {
 	//para q cargue su ip y puerto al kernel
 
 	if len(os.Args) < 2 {
-		log.Fatal("Debe pasar el ID de la CPU como argumento (Formato CPU1)")
+		log.Fatal("Debe pasar el ID de la CPU como argumento ")
 	}
-	idCPU := os.Args[1] //Ahora esto te identifica qué config de cpu usar
+	idCPU = os.Args[1]
 
 	logger.InitLogger("DEBUG")
-	//Acá va a haber para que cargue un config distinto dependiendo del ID
-	rutaconfig := fmt.Sprintf("cpu/configs/config_%s.json", idCPU)
-	config := utils.CargarConfig(rutaconfig) //utils.CargarConfig("cpu/config.json")
+
+	config := utils.CargarConfig("cpu/config.json")
 	globals.ConfigCPU = &config
 
-	ipdelamaquina := GetOutboundIP() //Prueba
-	ipcomostring = ipdelamaquina.String()
-	fmt.Println("Segun esto, el ip es:", ipdelamaquina) //Prueba
-	fmt.Println("Segun esto, el ip como string es:", ipcomostring)
-	globals.ConfigCPU.IPCPU = ipcomostring
-
 	go func() {
-		err := utils.HacerHandshakeConKernel("CPU", globals.ConfigCPU.IPCPU, globals.ConfigCPU.PuertoCPU, idCPU)
+		err := utils.HacerHandshakeConKernel("CPU", globals.ConfigCPU.IPCPU, globals.ConfigCPU.PuertoCPU)
 		if err != nil {
 			logger.Logger.Error("No se pudo hacer handshake con el Kernel", "error", err)
 		}
 	}()
-
 	puertoCPU = config.PuertoCPU
 	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
 
@@ -416,13 +393,23 @@ func main() {
 	utils.InitTLB(globals.ConfigCPU.EntradasTLB, globals.ConfigCPU.ReemplazoTLB)
 	logger.Logger.Info("TLB inicializada", "Entradas", config.EntradasTLB)
 
+	// Realizar handshake con el Kernel
+	handshake := map[string]interface{}{
+		"modulo": "CPU",
+		"ip":     "127.0.0.1", //Es el IP propio del módulo //Luego hacer con lo mismo que IO que saca su propio IP
+		"puerto": puertoCPU,
+		"id":     idCPU,
+	}
+	jsonData, _ := json.Marshal(handshake)
+	url := fmt.Sprintf("http://%s:%d/handshake", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
+	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+
 	http.HandleFunc("/handshake", manejarHandshake)
 	// http.HandleFunc("/instruccion", manejarInstruccion) //Creo que nunca se usa //Prueba
 	http.HandleFunc("/exec", manejarExec)
 
-	fmt.Println("CPU escuchando en el puerto", globals.ConfigCPU.PuertoCPU, "...")
-	puertoAEscuchar := fmt.Sprintf(":%d", globals.ConfigCPU.PuertoCPU)
-	if err := http.ListenAndServe(puertoAEscuchar, nil); err != nil {
+	fmt.Println("CPU escuchando en el puerto 8004...")
+	if err := http.ListenAndServe(":8004", nil); err != nil {
 		log.Fatal("No se pudo iniciar el servidor CPU: ", err)
 	}
 
