@@ -42,7 +42,7 @@ func main() {
 	http.HandleFunc("/finalizar", utils.HandlerFinalizar)
 	http.HandleFunc("/suspender", utils.HandlerSuspender)
 	http.HandleFunc("/restaurar", utils.HandlerRestaurar)
-	http.HandleFunc("/dump", utils.HandlerDump)
+	http.HandleFunc("/DUMP_MEMORY", utils.HandlerDumpProceso)
 	http.HandleFunc("/traducir", utils.HandlerTraducir)
 
 	// Iniciar servidor HTTP
