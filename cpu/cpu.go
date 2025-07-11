@@ -7,6 +7,7 @@ import (
 
 	//"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -18,7 +19,7 @@ import (
 	"github.com/sisoputnfrba/tp-golang/cpu/utils"
 )
 
-var idCPU string
+var ipcomostring string
 
 // Esta función maneja solicitudes en /handshake
 func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
@@ -26,6 +27,18 @@ func manejarHandshake(respuesta http.ResponseWriter, solicitud *http.Request) {
 }
 
 var puertoCPU int
+
+func GetOutboundIP() net.IP {
+	conn, err := net.Dial("udp", "8.8.8.8:80")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer conn.Close()
+
+	localAddr := conn.LocalAddr().(*net.UDPAddr)
+
+	return localAddr.IP
+}
 
 func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []string /*, duracion CAPAZ CONVENGA PASARLO POR PARAMETRO*/) {
 
@@ -46,7 +59,7 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []stri
 	datos.PID = pid
 	datos.PC = pc
 	datos.Puerto = strconv.Itoa(puertoCPU)
-	datos.CPU = idCPU
+	datos.CPU = ipcomostring
 	//datos.Duracion = duracion ESTO SERIA EL TIEMPO QUE ESTA (POR LO Q ENTIENDO ES DE RAFAGA)
 	if motivo == "IO" {
 		datos.Dispositivo = operandos[0]
@@ -359,21 +372,29 @@ func main() {
 	//para q cargue su ip y puerto al kernel
 
 	if len(os.Args) < 2 {
-		log.Fatal("Debe pasar el ID de la CPU como argumento ")
+		log.Fatal("Debe pasar el ID de la CPU como argumento (Formato CPU1)")
 	}
-	idCPU = os.Args[1]
+	idCPU := os.Args[1] //Ahora esto te identifica qué config de cpu usar
 
 	logger.InitLogger("DEBUG")
-
-	config := utils.CargarConfig("cpu/config.json")
+	//Acá va a haber para que cargue un config distinto dependiendo del ID
+	rutaconfig := fmt.Sprintf("cpu/configs/config_%s.json", idCPU)
+	config := utils.CargarConfig(rutaconfig) //utils.CargarConfig("cpu/config.json")
 	globals.ConfigCPU = &config
 
+	ipdelamaquina := GetOutboundIP() //Prueba
+	ipcomostring = ipdelamaquina.String()
+	fmt.Println("Segun esto, el ip es:", ipdelamaquina) //Prueba
+	fmt.Println("Segun esto, el ip como string es:", ipcomostring)
+	globals.ConfigCPU.IPCPU = ipcomostring
+
 	go func() {
-		err := utils.HacerHandshakeConKernel("CPU", globals.ConfigCPU.IPCPU, globals.ConfigCPU.PuertoCPU)
+		err := utils.HacerHandshakeConKernel("CPU", globals.ConfigCPU.IPCPU, globals.ConfigCPU.PuertoCPU, idCPU)
 		if err != nil {
 			logger.Logger.Error("No se pudo hacer handshake con el Kernel", "error", err)
 		}
 	}()
+
 	puertoCPU = config.PuertoCPU
 	logger.Logger.Info("TLB inicializada con capacidad de entradas", "Cantidad", config.EntradasTLB)
 
@@ -385,23 +406,13 @@ func main() {
 	utils.InitTLB(globals.ConfigCPU.EntradasTLB, globals.ConfigCPU.ReemplazoTLB)
 	logger.Logger.Info("TLB inicializada", "Entradas", config.EntradasTLB)
 
-	// Realizar handshake con el Kernel
-	handshake := map[string]interface{}{
-		"modulo": "CPU",
-		"ip":     "127.0.0.1", //Es el IP propio del módulo //Luego hacer con lo mismo que IO que saca su propio IP
-		"puerto": puertoCPU,
-		"id":     idCPU,
-	}
-	jsonData, _ := json.Marshal(handshake)
-	url := fmt.Sprintf("http://%s:%d/handshake", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
-	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-
 	http.HandleFunc("/handshake", manejarHandshake)
 	// http.HandleFunc("/instruccion", manejarInstruccion) //Creo que nunca se usa //Prueba
 	http.HandleFunc("/exec", manejarExec)
 
-	fmt.Println("CPU escuchando en el puerto 8004...")
-	if err := http.ListenAndServe(":8004", nil); err != nil {
+	fmt.Println("CPU escuchando en el puerto", globals.ConfigCPU.PuertoCPU, "...")
+	puertoAEscuchar := fmt.Sprintf(":%d", globals.ConfigCPU.PuertoCPU)
+	if err := http.ListenAndServe(puertoAEscuchar, nil); err != nil {
 		log.Fatal("No se pudo iniciar el servidor CPU: ", err)
 	}
 

@@ -83,11 +83,12 @@ func CargarConfig(ruta string) globals.Config {
 	return GlobalConfig
 }
 
-func HacerHandshakeConKernel(modulo string, ip string, puerto int) error {
+func HacerHandshakeConKernel(modulo string, ip string, puerto int, idcpu string) error {
 	datos := map[string]interface{}{
-		"modulo": modulo,
-		"ip":     ip,
-		"puerto": puerto,
+		"modulo":             modulo,
+		"ip":                 ip,
+		"puerto":             puerto,
+		"nombre_dispositivo": idcpu,
 	}
 
 	jsonData, err := json.Marshal(datos)

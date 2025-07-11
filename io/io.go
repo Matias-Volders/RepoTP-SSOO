@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/sisoputnfrba/tp-golang/io/globals"
@@ -127,10 +128,15 @@ func manejarHandshake(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		log.Fatal("Debe ingresar el nombre del dispositivo IO como argumento: ./bin/io [nombre]")
+	if len(os.Args) < 3 {
+		log.Fatal("Debe ingresar el nombre del dispositivo IO como argumento y que número de instancia IO es: ./bin/io [nombre] [instancia]")
 	}
-	nombreIO := os.Args[1] //a arreglar
+	nombreIO := os.Args[1]
+	instanciaIO := os.Args[2]
+	instanciaIONum, err := strconv.Atoi(instanciaIO)
+	if err != nil {
+		log.Fatal("Se ingresó un número de instancia no válido")
+	}
 	globals.NombreDispositivo = nombreIO
 	globals.ConfigGlobal = utils.CargarConfig("io/config.json")
 	utils.InitLogger(globals.ConfigGlobal.LogLevel)
@@ -142,18 +148,20 @@ func main() {
 	ipcomostring := ipdelamaquina.String()
 	fmt.Println("Segun esto, el ip es:", ipdelamaquina) //Prueba
 	fmt.Println("Segun esto, el ip como string es:", ipcomostring)
+	globals.ConfigGlobal.IpIO = ipcomostring
+	globals.ConfigGlobal.PuertoIO += instanciaIONum
 
 	go iniciarProcesamientoIO()
 
 	go func() {
-		err := utils.HacerHandshakeConKernel("IO", ipcomostring, 8003, nombreIO) //Pruebo mandando ipcomostring
+		err := utils.HacerHandshakeConKernel("IO", ipcomostring, globals.ConfigGlobal.PuertoIO, nombreIO) //Pruebo mandando ipcomostring
 		if err != nil {
 			log.Println("Error al hacer handshake con el Kernel:", err)
 		}
 	}()
 	// Manejo de señales
 	go utils.EsperarSenales(nombreIO, ipcomostring, globals.ConfigGlobal.PuertoIO)
-
-	log.Printf("IO [%s] escuchando en %s...\n", nombreIO, ":8003")
-	log.Fatal(http.ListenAndServe(":8003", nil))
+	puertoAEscuchar := fmt.Sprintf(":%d", globals.ConfigGlobal.PuertoIO)
+	log.Printf("IO [%s] escuchando en %s...\n", nombreIO, puertoAEscuchar)
+	log.Fatal(http.ListenAndServe(puertoAEscuchar, nil))
 }

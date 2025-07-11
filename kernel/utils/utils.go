@@ -107,7 +107,7 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		globals.MemoriaListo <- struct{}{}
 
 	case "CPU":
-		idCPU := fmt.Sprintf("CPU%d", datos.Puerto)
+		idCPU := fmt.Sprintf("CPU%d", datos.Puerto) //idCPU := datos.NombreDispositivo
 		log.Printf("Guardando proceso en ProcesosEnEjecucion con clave '%s'", idCPU)
 		globals.CPUsConectadas[idCPU] = globals.CPURegistrada{
 			IP:     datos.IP,
