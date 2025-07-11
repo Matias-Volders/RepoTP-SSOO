@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	
+
 	"strconv"
 	"sync"
 	"time"
@@ -113,7 +113,7 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		globals.MemoriaListo <- struct{}{}
 
 	case "CPU":
-		idCPU := fmt.Sprintf("CPU%d", datos.Puerto) //idCPU := datos.NombreDispositivo
+		idCPU := fmt.Sprintf("CPU%d", datos.Puerto)
 		log.Printf("Guardando proceso en ProcesosEnEjecucion con clave '%s'", idCPU)
 		globals.CPUsConectadas[idCPU] = globals.CPURegistrada{
 			IP:     datos.IP,
@@ -295,7 +295,58 @@ var NotificarPlanificacionLargoPlazo = make(chan struct{}, 1)
 
 //var mutexNew sync.Mutex
 
+/*
+	func PlanificadorLargoPlazo() {
+		for {
+			mutexNew.Lock()
+			switch globals.ConfigGlobal.ReadyIngressAlgorithm {
+			case "FIFO":
+				ejecutarFIFO()
+			/*case "PMCP":
+			ejecutarPMCP()
+			default:
+				log.Printf("Algoritmo de largo plazo inválido: %s", globals.ConfigGlobal.ReadyIngressAlgorithm)
+			}
+			mutexNew.Unlock()
+		}
+	}
+*/
+/*func PlanificadorLargoPlazo() {
+	for {
+		fmt.Printf("\n🟢 [LARGO PLAZO] Esperando señal en CanalNew\n")
+		<-CanalNew
 
+		// Chequear si hay algo en SUSP READY
+		if len(ColaSuspReady) > 0 {
+			fmt.Println("❌ No se puede admitir de NEW: hay procesos en SUSP READY")
+			// Debería esperar
+			continue
+		}
+
+		// Chequear memoria
+		if !HayMemoriaDisponible() {
+			fmt.Println("❌ No hay memoria suficiente para admitir NEW")
+			// Debería esperar
+			continue
+		}
+		proceso := ColaNew[0]
+		ColaNew = ColaNew[1:]
+		proceso.CambiarEstado("READY")
+		fmt.Printf("➡️ [LARGO PLAZO] Recibido PID=%d con Estado=%s\n", proceso.PID, proceso.EstadoActual)
+
+		if proceso.EstadoActual != "EXIT" {
+			ColaReady = append(ColaReady, proceso)
+			CanalReady <- struct{}{}
+			fmt.Printf("🚀 [LARGO PLAZO] Enviado PID=%d a ColaReady\n", proceso.PID)
+		} else {
+			fmt.Printf(" PlanificadorLargoPlazo: PID %d está en EXIT, no se encola a READY.\n", proceso.PID)
+		}
+
+		// Mostramos en consola que hicimos el movimiento
+		fmt.Printf("➡Planificador: Proceso PID %d movido de NEW a READY\n", proceso.PID)
+	}
+}
+*/
 func seleccionarPMCP(cola []*PCB) *PCB {
 	if len(cola) == 0 {
 		return nil
@@ -516,7 +567,7 @@ func planificarFIFO() {
 		muProcesosEnEjecucion.Unlock()
 
 		if enUso {
-			fmt.Printf(" CPU OCUPADA, SIGUIENTE\n")
+			fmt.Printf("CPU OCUPADA, SIGUIENTE\n")
 			continue
 		}
 
@@ -1017,12 +1068,13 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	puertoInt, _ := strconv.Atoi(datos.Puerto)
 	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 	proceso := ProcesosEnEjecucion[clave]
-	
+
 	if (globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT") && datos.Motivo == "NOOP" { // segun lo que investigue se hace solo en noop pero me da dudas
 		if datos.Duracion > 0 {
 			manejarDevolucionDeCPU(proceso, datos.Duracion)
 		}
 	}
+
 	switch datos.Motivo {
 	case "EXIT":
 		proceso.CambiarEstado("EXIT")
@@ -1112,7 +1164,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		EnviarInterrupcion(ip, puerto)
 		// Iniciar timer de suspensión
 		go iniciarTimerSuspension(proceso)
-	//*/
+
 	case "NOOP", "NO_OP":
 		// Acá actualizamos el PC recibido
 		proceso.PC = datos.PC
@@ -1125,7 +1177,6 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		} else {
 			log.Printf("⚠️ Ignorado NOOP recibido en modo %s (PID=%d)", globals.ConfigGlobal.SchedulerAlgorithm, datos.PID)
 		}
-
 	case "DUMP_MEMORY":
 		log.Printf("🟢 Recibida syscall DUMP del PID %d", datos.PID)
 		LogSyscall(proceso.PID, "DUMP_MEMORY")
@@ -1204,12 +1255,6 @@ func HandlerSyscallDumpInternal(proceso *PCB, ipCPU string, puertoCPU string, pc
 	log.Printf("✅ Dump completado. Proceso PID %d vuelto a READY", pid)
 }
 
-// HandlerSyscallDump maneja POST /syscall/dump
-// Recibe el PID que pide el DUMP, bloquea el proceso,
-// le pide a Memoria que haga el dump, y luego lo desbloquea o pasa a EXIT.
-
-// SolicitarDumpEnMemoria pide a Memoria que haga un dump de este PID.
-// Devuelve true si la memoria responde OK, false si no.
 func SolicitarDumpEnMemoria(pid int) bool {
 	url := fmt.Sprintf("http://%s:%d/DUMP_MEMORY", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
@@ -1232,7 +1277,6 @@ func SolicitarDumpEnMemoria(pid int) bool {
 	log.Printf("✅ Dump solicitado exitosamente a Memoria para PID %d", pid)
 	return true
 }
-
 
 func HandlerSyscallDump(w http.ResponseWriter, r *http.Request) {
 	// 🔹 Decodificar el JSON recibido {"pid": ...}
@@ -1575,4 +1619,3 @@ func CargarEnMemoria(p *PCB) bool {
 	log.Printf("✅ Proceso PID %d cargado exitosamente desde SWAP (/des_suspender)", p.PID)
 	return true
 }
-
