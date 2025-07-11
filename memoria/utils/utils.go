@@ -134,6 +134,8 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 		log.Printf("Error al parsear JSON: %v", err)
 		return
 	}
+	log.Printf("[INIT DEBUG] Recibido PID=%d, Tamaño=%d, Archivo=%s", req.PID, req.Tamano, req.Archivo)
+
 	if req.Tamano <= 0 {
 		http.Error(w, "Tamaño inválido (debe ser mayor a 0)", http.StatusBadRequest)
 		Logger.Warn("Intento de crear proceso con tamaño inválido", slog.Int("PID", req.PID), slog.Int("Tamaño", req.Tamano))
@@ -146,6 +148,9 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 		Logger.Warn("Intento de inicializar PID duplicado", slog.Int("PID", req.PID))
 		return
 	}
+
+	// 🟠 LOG #2: Estado actual de memoria
+	log.Printf("[INIT DEBUG] Tamaño de página: %d", config.PageSize)
 
 	log.Printf("🔧 Proceso recibido - PID: %d, Tamaño: %d, Archivo: %s", req.PID, req.Tamano, req.Archivo)
 	Logger.Info(fmt.Sprintf("## PID: %d - Proceso Creado - Tamaño: %d", req.PID, req.Tamano))
@@ -184,6 +189,21 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{
 		"mensaje": fmt.Sprintf("Proceso PID %d aceptado", req.PID),
 	})
+
+	// Log dinámico de frames ocupados
+	var framesOcupados []int
+	ocupados := make(map[int]bool)
+	for _, tabla := range PageTables {
+		frames := recolectarFrames(tabla)
+		for _, f := range frames {
+			if !ocupados[f] {
+				framesOcupados = append(framesOcupados, f)
+				ocupados[f] = true
+			}
+		}
+	}
+	log.Printf("[INIT DEBUG] Frames ocupados actualmente: %v", framesOcupados)
+
 }
 
 // Handler para /handshake
