@@ -8,7 +8,6 @@ import (
 
 	//"io"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -60,7 +59,7 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []stri
 	datos.PID = pid
 	datos.PC = pc
 	datos.Puerto = strconv.Itoa(puertoCPU)
-	datos.CPU = ipcomostring
+	datos.CPU = idCPU
 	datos.Duracion = duracion
 	if motivo == "IO" {
 		datos.Dispositivo = operandos[0]
@@ -84,7 +83,7 @@ type DumpMemoryRequest struct {
 
 // kernelURL debería ser una variable global o pasada como parámetro
 func syscallDUMP(pid int, kernelURL string) error {
-	url := fmt.Sprintf("%s/syscall/dump", kernelURL)
+	url := fmt.Sprintf("%s/syscall/DUMP_MEMORY", kernelURL)
 
 	body := DumpMemoryRequest{PID: pid}
 	jsonBody, err := json.Marshal(body)
@@ -122,6 +121,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 func ejecutarPCB(pcb *utils.PCB) {
 	memoriaURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 	kernelURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
+
 	start := time.Now()
 	// 1. FETCH
 	for {
@@ -291,20 +291,17 @@ func ejecutarPCB(pcb *utils.PCB) {
 			utils.CacheGlobal.EliminarProceso(pcb.PID)
 			return
 		case "DUMP_MEMORY":
-
 			logger.Logger.Info("Solicitó syscall: DUMP_MEMORY", "pid", pcb.PID)
 
-			err := syscallDUMP(pcb.PID, kernelURL) // función que llame al Kernel
+			err := syscallDUMP(pcb.PID, kernelURL)
 			if err != nil {
 				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
-				// enviar proceso a EXIT
+
 				duracion := int(time.Since(start).Milliseconds())
 				notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil, duracion)
-
+				return
 			}
-			// En syscall, no se suma PC porque no sigue ejecutando hasta que el Kernel lo despache de nuevo
-			duracion := int(time.Since(start).Milliseconds())
-			notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil, duracion)
+			return
 
 		case "I/O", "IO":
 			if len(instr.Operandos) < 2 {
