@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	//"io"
 	"log"
@@ -53,14 +54,14 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []stri
 		Puerto      string `json:"puerto"`
 		Dispositivo string `json:"dispositivo"` // es para io
 		Tiempo      int    `json:"tiempo"`      // es para io
-		Duracion  int	   `json:"duracion"`
+		Duracion    int    `json:"duracion"`
 	}
 	datos.Motivo = motivo
 	datos.PID = pid
 	datos.PC = pc
 	datos.Puerto = strconv.Itoa(puertoCPU)
 	datos.CPU = ipcomostring
-	datos.Duracion = duracion 
+	datos.Duracion = duracion
 	if motivo == "IO" {
 		datos.Dispositivo = operandos[0]
 		logger.Debugf("Ejecutando I/O con dispositivo: %s", datos.Dispositivo)
@@ -302,7 +303,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 
 			}
 			// En syscall, no se suma PC porque no sigue ejecutando hasta que el Kernel lo despache de nuevo
-			notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil)
+			duracion := int(time.Since(start).Milliseconds())
+			notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil, duracion)
 
 		case "I/O", "IO":
 			if len(instr.Operandos) < 2 {
