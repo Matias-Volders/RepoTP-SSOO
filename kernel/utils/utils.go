@@ -362,7 +362,7 @@ func PlanificadorLargoPlazo() {
 		case "PMCP":
 			planificarLargoPMCP()
 		default:
-			fmt.Printf("⚠️ Algoritmo de largo plazo inválido: %s\n", globals.ConfigGlobal.ReadyIngressAlgorithm)
+			fmt.Printf(" Algoritmo de largo plazo inválido: %s\n", globals.ConfigGlobal.ReadyIngressAlgorithm)
 			continue
 		}
 	}
@@ -521,7 +521,7 @@ func planificarFIFO() {
 	muColaReady.Unlock()
 
 	if proceso == nil {
-		fmt.Println("⚠️ ColaReady vacía o sin procesos válidos")
+		fmt.Println(" ColaReady vacía o sin procesos válidos")
 		return
 	}
 
@@ -538,7 +538,7 @@ func planificarFIFO() {
 		muProcesosEnEjecucion.Unlock()
 
 		if enUso {
-			fmt.Printf("⚠️ CPU OCUPADA, SIGUIENTE\n")
+			fmt.Printf(" CPU OCUPADA, SIGUIENTE\n")
 			continue
 		}
 
@@ -1039,10 +1039,16 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	puertoInt, _ := strconv.Atoi(datos.Puerto)
 	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 	proceso := ProcesosEnEjecucion[clave]
-	if (globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT") && datos.Motivo == "NOOP" { // segun lo que investigue se hace solo en noop pero me da dudas
+	/*
+ if (globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT") && datos.Motivo == "NOOP" { // segun lo que investigue se hace solo en noop pero me da dudas
 		manejarDevolucionDeCPU(proceso, datos.Duracion)
 	}
-
+	*/
+	if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
+		if datos.Duracion > 0 {
+			manejarDevolucionDeCPU(proceso, datos.Duracion)
+		}
+	}
 	switch datos.Motivo {
 	case "EXIT":
 		proceso.CambiarEstado("EXIT")
@@ -1134,9 +1140,17 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		go iniciarTimerSuspension(proceso)
 	//*/
 	case "NOOP", "NO_OP":
-		// Acá actualizamos el PC recibido
+		/*// Acá actualizamos el PC recibido
 		proceso.PC = datos.PC
-		log.Printf(" Proceso PID %d avanzó a NOOP con PC = %d", datos.PID, datos.PC)
+		log.Printf(" Proceso PID %d avanzó a NOOP con PC = %d", datos.PID, datos.PC)*/
+
+		if globals.ConfigGlobal.SchedulerAlgorithm == "FIFO" {
+			proceso.PC = datos.PC
+			log.Printf("FIFO - PID %d avanzó NOOP con PC=%d", datos.PID, datos.PC)
+			CanalReady <- struct{}{}
+		} else {
+			log.Printf("⚠️ Ignorado NOOP recibido en modo %s (PID=%d)", globals.ConfigGlobal.SchedulerAlgorithm, datos.PID)
+		}
 
 	case "DUMP_MEMORY":
 		log.Printf("🟢 Recibida syscall DUMP del PID %d", datos.PID)
@@ -1376,6 +1390,11 @@ func manejarDevolucionDeCPU(proceso *PCB, tiempoReal int) {
 
 	log.Printf("📈 Estimación actualizada - PID=%d: T_real=%d, nueva estimación=%.2f (α=%.2f)",
 		proceso.PID, tiempoReal, proceso.EstimadoRafaga, alpha)
+
+	if tiempoReal <= 0 {
+		log.Printf(" Tiempo de ráfaga inválido (PID=%d): %d", proceso.PID, tiempoReal)
+		return
+	}
 }
 
 // MANEJO DE INTERRUPCIONES
