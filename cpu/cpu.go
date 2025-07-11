@@ -243,7 +243,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 			//logger.Debugf("WRITE - Dir. física traducida: %d", direccionFisica)
 			//logger.Debugf("WRITE - POST enviado a Memoria en %s", url)
 
-			pagina := direccionLogica / 256
+			pagina := direccionLogica / 32
 			logger.Debugf("WRITE - Página %d almacenada en caché para PID %d", pagina, pcb.PID)
 
 			pcb.PC++

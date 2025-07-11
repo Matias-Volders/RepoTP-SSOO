@@ -141,7 +141,7 @@ func (cache *CachePaginas) avanzarClock(n int) {
 // writeBackSiNecesario envía la página modificada a Memoria antes de reemplazarla.
 func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
 	if e.Modificada {
-		direccionFisica := e.Marco * 256 // ⚠️ usar tamanioPagina real si está parametrizado
+		direccionFisica := e.Marco * 32 // ⚠️ usar tamanioPagina real si está parametrizado
 
 		body := map[string]interface{}{
 			"pid":       e.PID,

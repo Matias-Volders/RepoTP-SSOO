@@ -13,7 +13,7 @@ import (
 	"github.com/sisoputnfrba/tp-golang/cpu/utils"
 )
 
-const tamanioPagina = 256 // Provisorio
+const tamanioPagina = 32 // Provisorio
 
 // Simula una MMU que traduce una dirección lógica en una física
 func TraducirDireccion(pid int, direccionLogica int) (int, error) {
