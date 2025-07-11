@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
+
+	//"io"
 	"net/http"
 
 	"github.com/sisoputnfrba/tp-golang/cpu/globals"
@@ -109,7 +110,7 @@ func ConsultarMemoria(pid int, pagina int) (int, error) {
 }
 
 // Esta función se encargará de hacer el POST a Memoria:/traducir con el pid y pagina, y recibir el marco.
-func ObtenerMarcoDeMemoria(pid int, pagina int) (int, error) {
+/*func ObtenerMarcoDeMemoria(pid int, pagina int) (int, error) {
 	url := fmt.Sprintf("http://%s:%d/traducir", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 
 	bodyData := map[string]int{
@@ -141,3 +142,4 @@ func ObtenerMarcoDeMemoria(pid int, pagina int) (int, error) {
 
 	return response.Marco, nil
 }
+*/
