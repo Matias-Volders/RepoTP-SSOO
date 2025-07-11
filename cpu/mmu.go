@@ -74,6 +74,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	return direccionFisica, nil
 }
 
+// Esta función se encargará de hacer el POST a Memoria:/traducir con el pid y pagina, y recibir el marco.
 func ConsultarMemoria(pid int, pagina int) (int, error) {
 	url := fmt.Sprintf("http://%s:%d/traducir", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 
@@ -109,7 +110,6 @@ func ConsultarMemoria(pid int, pagina int) (int, error) {
 	return respuesta.Marco, nil
 }
 
-// Esta función se encargará de hacer el POST a Memoria:/traducir con el pid y pagina, y recibir el marco.
 /*func ObtenerMarcoDeMemoria(pid int, pagina int) (int, error) {
 	url := fmt.Sprintf("http://%s:%d/traducir", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 

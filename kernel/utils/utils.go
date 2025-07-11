@@ -113,7 +113,7 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		globals.MemoriaListo <- struct{}{}
 
 	case "CPU":
-		idCPU := fmt.Sprintf("CPU%d", datos.Puerto)
+		idCPU := fmt.Sprintf("CPU%d", datos.Puerto) //idCPU := datos.NombreDispositivo
 		log.Printf("Guardando proceso en ProcesosEnEjecucion con clave '%s'", idCPU)
 		globals.CPUsConectadas[idCPU] = globals.CPURegistrada{
 			IP:     datos.IP,
@@ -431,7 +431,6 @@ func planificarLargoPMCP() {
 		}
 	}
 }
-
 
 func EnviarProcesoAMemoriaYConfirmar(p *PCB) bool {
 	url := fmt.Sprintf("http://%s:%d/init", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
@@ -1069,7 +1068,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 	proceso := ProcesosEnEjecucion[clave]
 
-	if (globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT") && datos.Motivo == "NOOP" { // segun lo que investigue se hace solo en noop pero me da dudas
+	if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
 		if datos.Duracion > 0 {
 			manejarDevolucionDeCPU(proceso, datos.Duracion)
 		}
@@ -1140,6 +1139,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			CPUsDisponibles <- struct{}{}
 			return
 		}
+		fmt.Printf("HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH")
 		// Cambiar a estado BLOQUEADO
 		proceso.PC = datos.PC
 		proceso.CambiarEstado("BLOCKED")
@@ -1164,19 +1164,21 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		EnviarInterrupcion(ip, puerto)
 		// Iniciar timer de suspensión
 		go iniciarTimerSuspension(proceso)
+	case "INTERRUPCION":
+		proceso.CambiarEstado("READY")
+		CanalReady <- struct{}{}
+		/*
+			case "NOOP", "NO_OP":
+				// Acá actualizamos el PC recibido
 
-	case "NOOP", "NO_OP":
-		// Acá actualizamos el PC recibido
-		proceso.PC = datos.PC
-		log.Printf(" Proceso PID %d avanzó a NOOP con PC = %d", datos.PID, datos.PC)
-
-		if globals.ConfigGlobal.SchedulerAlgorithm == "FIFO" {
-			proceso.PC = datos.PC
-			log.Printf("FIFO - PID %d avanzó NOOP con PC=%d", datos.PID, datos.PC)
-			CanalReady <- struct{}{}
-		} else {
-			log.Printf("⚠️ Ignorado NOOP recibido en modo %s (PID=%d)", globals.ConfigGlobal.SchedulerAlgorithm, datos.PID)
-		}
+				if globals.ConfigGlobal.SchedulerAlgorithm == "FIFO" {
+					proceso.PC = datos.PC
+					log.Printf("FIFO - PID %d avanzó NOOP con PC=%d", datos.PID, datos.PC)
+					CanalReady <- struct{}{}
+				} else {
+					log.Printf("⚠️ Ignorado NOOP recibido en modo %s (PID=%d)", globals.ConfigGlobal.SchedulerAlgorithm, datos.PID)
+				}
+		*/
 	case "DUMP_MEMORY":
 		log.Printf("🟢 Recibida syscall DUMP del PID %d", datos.PID)
 		LogSyscall(proceso.PID, "DUMP_MEMORY")
