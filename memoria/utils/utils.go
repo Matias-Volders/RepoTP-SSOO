@@ -390,16 +390,74 @@ func HandlerRestaurar(w http.ResponseWriter, r *http.Request) {
 }
 
 // Handler para /dump
-func HandlerDump(w http.ResponseWriter, r *http.Request) {
-	err := GenerarMemoryDump()
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Error al generar memory dump: %v", err), http.StatusInternalServerError)
+func HandlerDumpProceso(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PID int `json:"pid"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
+
+	if _, ok := PageTables[req.PID]; !ok {
+		http.Error(w, fmt.Sprintf("PID %d no existe en memoria", req.PID), http.StatusNotFound)
+		return
+	}
+
+	err := GenerarMemoryDumpDeProceso(req.PID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Error al generar dump: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{
-		"resultado": "Memory dump generado correctamente",
+		"resultado": fmt.Sprintf("Dump de PID %d generado correctamente", req.PID),
 	})
+}
+func GenerarMemoryDumpDeProceso(pid int) error {
+	tabla := PageTables[pid]
+	if tabla == nil {
+		return fmt.Errorf("No existe tabla de páginas para PID %d", pid)
+	}
+
+	now := time.Now().Format("2006-01-02_15-04-05")
+	nombreArchivo := fmt.Sprintf("%sdump_PID%d_%s.dmp", config.DumpPath, pid, now)
+
+	err := os.MkdirAll(config.DumpPath, 0755)
+	if err != nil {
+		return fmt.Errorf("error creando carpeta dump: %v", err)
+	}
+
+	file, err := os.Create(nombreArchivo)
+	if err != nil {
+		return fmt.Errorf("error creando archivo dump: %v", err)
+	}
+	defer file.Close()
+
+	writer := bufio.NewWriter(file)
+	pageSize := config.PageSize
+
+	frames := recolectarFrames(tabla)
+	if len(frames) == 0 {
+		Logger.Warn(fmt.Sprintf("No se encontraron frames ocupados para PID %d", pid))
+	}
+
+	for _, frame := range frames {
+		inicio := frame * pageSize
+		fin := inicio + pageSize
+
+		fmt.Fprintf(writer, "Marco #%d:\n", frame)
+		datos := EspacioUsuario[inicio:fin]
+		fmt.Fprintf(writer, "% X\n\n", datos)
+	}
+
+	writer.Flush()
+	Logger.Info("Dump de proceso generado",
+		slog.Int("PID", pid),
+		slog.String("Archivo", nombreArchivo),
+	)
+	return nil
 }
 
 // HandlerTraducir recibe un pid y número de página, y devuelve el marco correspondiente
@@ -538,11 +596,16 @@ func buscarFrameLibre() int {
 // Calcula cuántos frames estan disponibles
 func contarFramesLibres() int {
 	total := config.TamanioMemoria / config.PageSize
-	usados := 0
+	ocupados := make(map[int]bool)
+
 	for _, tabla := range PageTables {
-		usados += len(tabla.Entradas)
+		frames := recolectarFrames(tabla)
+		for _, f := range frames {
+			ocupados[f] = true
+		}
 	}
-	return total - usados
+
+	return total - len(ocupados)
 }
 
 // Verifica si un frame está ocupado por algun proceso
