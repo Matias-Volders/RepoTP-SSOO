@@ -50,11 +50,11 @@ func (t *TLB) Buscar(pid int, pagina int) (int, bool) {
 				e.Value = entrada
 			}
 			logger.Logger.Info(fmt.Sprintf("PID: %d - TLB HIT - Pagina: %d", pid, pagina))
-			logger.Logger.Debug(fmt.Sprintf("TLB HIT - Marco encontrado: %d", entrada.Marco))
+			logger.Logger.Info(fmt.Sprintf("TLB HIT - Marco encontrado: %d", entrada.Marco))
 			return entrada.Marco, true
 		}
 	}
-	logger.Debugf("TLB MISS - PID: %d Página: %d", pid, pagina)
+	logger.Logger.Info(fmt.Sprintf("TLB MISS - PID: %d Página: %d", pid, pagina))
 	return -1, false
 }
 
@@ -82,7 +82,7 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 	// Si hay espacio
 	if t.entradas.Len() < t.capacidad {
 		t.entradas.PushBack(nueva)
-		logger.Debugf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco)
+		logger.Logger.Info(fmt.Sprintf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco))
 		return
 	}
 
@@ -92,7 +92,7 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 	switch t.reemplazo {
 	case "FIFO":
 		victima = t.entradas.Front()
-
+		//falta cambiar LRU
 	case "LRU":
 		var menosUsado time.Time = time.Now()
 		for e := t.entradas.Front(); e != nil; e = e.Next() {
@@ -106,12 +106,12 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 
 	if victima != nil {
 		v := victima.Value.(EntradaTLB)
-		logger.Debugf("TLB REPLACE - PID: %d Página: %d Marco: %d", v.PID, v.Pagina, v.Marco)
+		logger.Logger.Info(fmt.Sprintf("TLB REPLACE - PID: %d Página: %d Marco: %d", v.PID, v.Pagina, v.Marco))
 		t.entradas.Remove(victima)
 	}
 
 	t.entradas.PushBack(nueva)
-	logger.Debugf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco)
+	logger.Logger.Info(fmt.Sprintf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco))
 }
 
 func (t *TLB) LimpiarPorPID(pid int) {
@@ -122,7 +122,7 @@ func (t *TLB) LimpiarPorPID(pid int) {
 		next := e.Next()
 		entrada := e.Value.(EntradaTLB)
 		if entrada.PID == pid {
-			logger.Debugf("TLB CLEAR - Removida entrada PID: %d Página: %d", entrada.PID, entrada.Pagina)
+			logger.Logger.Info(fmt.Sprintf("TLB CLEAR - Removida entrada PID: %d Página: %d", entrada.PID, entrada.Pagina))
 			t.entradas.Remove(e)
 		}
 		e = next
