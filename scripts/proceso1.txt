@@ -1,7 +1,4 @@
-NO_OP
-INIT_PROC scripts/proceso_corto.txt 32
-NO_OP
-IO PANTALLA 4000
-NO_OP
-NO_OP
+READ 18 4
+READ 33 7
+READ 70 2
 EXIT

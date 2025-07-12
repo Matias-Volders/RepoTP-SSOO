@@ -5,7 +5,7 @@
     "puerto_cpu": 8041,
     "ip_memoria": "127.0.0.1",
     "puerto_memoria": 8002,
-    "entradas_tlb": 4,
+    "entradas_tlb": 2,
     "ReemplazoTLB": "FIFO",
     "cache_entradas": 4,
     "cache_reemplazo": "CLOCK",
