@@ -44,10 +44,11 @@ func (t *TLB) Buscar(pid int, pagina int) (int, bool) {
 	for e := t.entradas.Front(); e != nil; e = e.Next() {
 		entrada := e.Value.(EntradaTLB)
 		if entrada.PID == pid && entrada.Pagina == pagina {
-			// Para LRU actualizamos el tiempo de uso
 			if t.reemplazo == "LRU" {
+				// Reordenar: eliminar entrada vieja y agregar actualizada al final
+				t.entradas.Remove(e)
 				entrada.UltimoUso = time.Now()
-				e.Value = entrada
+				t.entradas.PushBack(entrada)
 			}
 			logger.Logger.Info(fmt.Sprintf("PID: %d - TLB HIT - Pagina: %d", pid, pagina))
 			logger.Logger.Info(fmt.Sprintf("TLB HIT - Marco encontrado: %d", entrada.Marco))
@@ -63,14 +64,7 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 
-	nueva := EntradaTLB{
-		PID:       pid,
-		Pagina:    pagina,
-		Marco:     marco,
-		UltimoUso: time.Now(),
-	}
-
-	// Si ya está, lo eliminamos (actualización)
+	// Eliminar si ya existe (para evitar duplicados)
 	for e := t.entradas.Front(); e != nil; e = e.Next() {
 		entrada := e.Value.(EntradaTLB)
 		if entrada.PID == pid && entrada.Pagina == pagina {
@@ -79,22 +73,29 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 		}
 	}
 
-	// Si hay espacio
+	nueva := EntradaTLB{
+		PID:       pid,
+		Pagina:    pagina,
+		Marco:     marco,
+		UltimoUso: time.Now(),
+	}
+
+	// Si hay espacio, simplemente agregar
 	if t.entradas.Len() < t.capacidad {
 		t.entradas.PushBack(nueva)
 		logger.Logger.Info(fmt.Sprintf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco))
 		return
 	}
 
-	// Reemplazo si está llena
+	// TLB llena → elegir víctima según algoritmo
 	var victima *list.Element
 
 	switch t.reemplazo {
 	case "FIFO":
 		victima = t.entradas.Front()
-		//falta cambiar LRU
+
 	case "LRU":
-		var menosUsado time.Time = time.Now()
+		var menosUsado time.Time
 		for e := t.entradas.Front(); e != nil; e = e.Next() {
 			entrada := e.Value.(EntradaTLB)
 			if victima == nil || entrada.UltimoUso.Before(menosUsado) {
@@ -104,6 +105,7 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 		}
 	}
 
+	// Eliminar víctima y agregar nueva entrada
 	if victima != nil {
 		v := victima.Value.(EntradaTLB)
 		logger.Logger.Info(fmt.Sprintf("TLB REPLACE - PID: %d Página: %d Marco: %d", v.PID, v.Pagina, v.Marco))
