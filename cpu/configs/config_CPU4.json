@@ -10,5 +10,6 @@
     "cache_entradas": 4,
     "cache_reemplazo": "CLOCK",
     "cache_delay": 10,
+    "page_size": 32,
     "log_level": "DEBUG"
 }

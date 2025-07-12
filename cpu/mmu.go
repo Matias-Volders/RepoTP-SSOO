@@ -13,12 +13,10 @@ import (
 	"github.com/sisoputnfrba/tp-golang/cpu/utils"
 )
 
-const tamanioPagina = 32 // Provisorio
-
 // Simula una MMU que traduce una dirección lógica en una física
 func TraducirDireccion(pid int, direccionLogica int) (int, error) {
-	pagina := direccionLogica / tamanioPagina // calcular número de página
-	desplazamiento := direccionLogica % tamanioPagina
+	pagina := direccionLogica / globals.ConfigCPU.PageSize // calcular número de página
+	desplazamiento := direccionLogica % globals.ConfigCPU.PageSize
 
 	logger.Logger.Warn("🚨 Entré a TraducirDireccion", "pid", pid, "pagina", pagina)
 
@@ -35,7 +33,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	// 1. Buscar en la caché de páginas
 	if entrada, ok := utils.CacheGlobal.Buscar(pid, pagina); ok {
 		logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Hit - Pagina: %d", pid, pagina))
-		direccionFisica := entrada.Marco*tamanioPagina + desplazamiento
+		direccionFisica := entrada.Marco*globals.ConfigCPU.PageSize + desplazamiento
 		logger.Debugf("PID: %d - Dirección física (por caché): %d", pid, direccionFisica)
 		return direccionFisica, nil
 	}
@@ -60,7 +58,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	}
 
 	// 3. Simular carga de contenido para agregar a la caché
-	contenidoSimulado := make([]byte, tamanioPagina)
+	contenidoSimulado := make([]byte, globals.ConfigCPU.PageSize)
 	victima, reemplazo := utils.CacheGlobal.Agregar(pid, pagina, marco, contenidoSimulado)
 	if reemplazo && victima.Modificada {
 		logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco))
@@ -68,7 +66,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
 
 	// 4. Dirección física final
-	direccionFisica := marco*tamanioPagina + desplazamiento
+	direccionFisica := marco*globals.ConfigCPU.PageSize + desplazamiento
 	logger.Debugf("PID: %d - Dirección física final: %d (Marco %d + Desplazamiento %d)", pid, direccionFisica, marco, desplazamiento)
 	logger.Debugf("DEBUG - TraducirDireccion (CPU): PID=%d, Dir.Log=%d, Página=%d, Marco=%d, Dir.Fis=%d", pid, direccionLogica, pagina, marco, direccionFisica)
 	return direccionFisica, nil

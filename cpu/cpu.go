@@ -214,39 +214,44 @@ func ejecutarPCB(pcb *utils.PCB) {
 			direccionLogica, _ := strconv.Atoi(instr.Operandos[0])
 			valor := instr.Operandos[1]
 
+			// Paso 1: traducir a dirección física
 			direccionFisica, err := TraducirDireccion(pcb.PID, direccionLogica)
 			if err != nil {
 				logger.Logger.Error("Error en traducción para WRITE", "error", err)
 				break
 			}
 
-			url := fmt.Sprintf("%s/escritura", memoriaURL)
-			cuerpo := map[string]interface{}{
-				"pid":       pcb.PID,
-				"direccion": direccionFisica,
-				"tamanio":   len(valor),
-				"contenido": valor,
+			// Paso 2: buscar en la caché
+			numPagina := direccionLogica / globals.ConfigCPU.PageSize
+			offset := direccionLogica % globals.ConfigCPU.PageSize
+
+			if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
+				// Escribimos en la caché directamente
+				copy(entrada.Contenido[offset:], []byte(valor))
+				entrada.Modificada = true
+				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: ESCRIBIR (cache) - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
+			} else {
+				// Caché deshabilitada o fallo total → escribir en memoria
+				url := fmt.Sprintf("%s/escritura", memoriaURL)
+				cuerpo := map[string]interface{}{
+					"pid":       pcb.PID,
+					"direccion": direccionFisica,
+					"tamanio":   len(valor),
+					"contenido": valor,
+				}
+				jsonData, _ := json.Marshal(cuerpo)
+				resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+				if err != nil {
+					logger.Logger.Error("Error al hacer POST a Memoria en WRITE", "error", err)
+					break
+				}
+				defer resp.Body.Close()
+
+				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
 			}
-			jsonData, _ := json.Marshal(cuerpo)
-			resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-
-			if err != nil {
-				logger.Logger.Error("Error al hacer POST a Memoria en WRITE", "error", err)
-				break
-			}
-			defer resp.Body.Close()
-
-			logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
-
-			// Logs
-			//logger.Debugf("WRITE - PID: %d - Dir. lógica: %d, Valor: %s", pcb.PID, direccionLogica, valor)
-			//logger.Debugf("WRITE - Dir. física traducida: %d", direccionFisica)
-			//logger.Debugf("WRITE - POST enviado a Memoria en %s", url)
-
-			pagina := direccionLogica / 32
-			logger.Debugf("WRITE - Página %d almacenada en caché para PID %d", pagina, pcb.PID)
 
 			pcb.PC++
+
 			// Check Interrupt
 			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
 			if err != nil {
@@ -296,11 +301,12 @@ func ejecutarPCB(pcb *utils.PCB) {
 			err := syscallDUMP(pcb.PID, kernelURL)
 			if err != nil {
 				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
-
 				duracion := int(time.Since(start).Milliseconds())
 				notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil, duracion)
+
 				return
 			}
+
 			return
 
 		case "I/O", "IO":
@@ -390,9 +396,9 @@ func main() {
 	config := utils.CargarConfig(rutaconfig) //utils.CargarConfig("cpu/config.json")
 	globals.ConfigCPU = &config
 
-	ipdelamaquina := GetOutboundIP() //Prueba
+	ipdelamaquina := GetOutboundIP()
 	ipcomostring = ipdelamaquina.String()
-	fmt.Println("Segun esto, el ip es:", ipdelamaquina) //Prueba
+	fmt.Println("Segun esto, el ip es:", ipdelamaquina)
 	fmt.Println("Segun esto, el ip como string es:", ipcomostring)
 	globals.ConfigCPU.IPCPU = ipcomostring
 

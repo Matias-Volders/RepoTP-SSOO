@@ -6,9 +6,10 @@
     "ip_memoria": "127.0.0.1",
     "puerto_memoria": 8002,
     "entradas_tlb": 2,
-    "ReemplazoTLB": "FIFO",
+    "ReemplazoTLB": "LRU",
     "cache_entradas": 2,
-    "cache_reemplazo": "CLOCK",
+    "cache_reemplazo": "CLOCK-M",
     "cache_delay": 10,
+    "page_size": 32,
     "log_level": "DEBUG"
 }

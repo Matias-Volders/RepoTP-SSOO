@@ -389,9 +389,14 @@ func planificarLargoFIFO() {
 
 	proceso := ColaNew[0]
 	ColaNew = ColaNew[1:]
-	proceso.CambiarEstado("READY")
-	ColaReady = append(ColaReady, proceso)
-	CanalReady <- struct{}{}
+	if EnviarProcesoAMemoriaYConfirmar(proceso) {
+		proceso.CambiarEstado("READY")
+		ColaReady = append(ColaReady, proceso)
+		CanalReady <- struct{}{}
+		fmt.Printf("✅Proceso PID %d admitido a READY con tamaño %d\n", proceso.PID, proceso.Tamanio)
+	} else {
+		fmt.Printf(" Memoria rechazó iniciar PID %d → deteniendo ciclo de admisión\n", proceso.PID)
+	}
 }
 
 func planificarLargoPMCP() {
@@ -894,7 +899,7 @@ func EnviarIO(dispositivo string, pid int, tiempo int) {
 	jsonData, _ := json.Marshal(pedido)
 	//url := fmt.Sprintf("http://%s:%d/io", ip, puerto)
 	//dispositivosDisponibles
-	url := fmt.Sprintf("http://%s:%d/io", ipIOObjetivo, puertoIOObjetivo) //Prueba luego tendría que tomar de la lista
+	url := fmt.Sprintf("http://%s:%d/io", ipIOObjetivo, puertoIOObjetivo)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		log.Println("Error al enviar IO:", err)

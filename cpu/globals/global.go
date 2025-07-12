@@ -12,6 +12,7 @@ type Config struct {
 	CacheEntradas  int    `json:"cache_entradas"`
 	CacheReemplazo string `json:"cache_reemplazo"`
 	CacheDelay     int    `json:"cache_delay"`
+	PageSize       int    `json:"page_size"`
 	LogLevel       string `json:"log_level"`
 }
 

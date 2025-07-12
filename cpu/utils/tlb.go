@@ -101,7 +101,6 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 			victimaLocal *list.Element
 			menosUsado   time.Time
 		)
-
 		for e := t.entradas.Front(); e != nil; e = e.Next() {
 			entrada := e.Value.(EntradaTLB)
 			if victimaLocal == nil || entrada.UltimoUso.Before(menosUsado) {
@@ -109,24 +108,21 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 				victimaLocal = e
 			}
 		}
-
-		if victimaLocal != nil {
-			victima = victimaLocal
-		}
+		victima = victimaLocal
 	}
 
-	// Reemplazo si hay víctima encontrada (común a FIFO y LRU)
-	if victima != nil {
+	if victima == nil {
+		logger.Logger.Warn("TLB REPLACE - No se encontró víctima para reemplazo. Esto no debería pasar.")
+	} else {
 		v := victima.Value.(EntradaTLB)
 		logger.Logger.Debug(fmt.Sprintf("TLB REPLACE - PID: %d - Página %d reemplazada por Página %d (Algoritmo: %s)", v.PID, v.Pagina, pagina, t.reemplazo))
 		t.entradas.Remove(victima)
-	} else {
-		logger.Logger.Warn("TLB REPLACE - No se encontró víctima para reemplazo. Esto no debería pasar.")
 	}
 
 	t.entradas.PushBack(nueva)
 	logger.Logger.Info(fmt.Sprintf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco))
 }
+
 func (t *TLB) LimpiarPorPID(pid int) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
