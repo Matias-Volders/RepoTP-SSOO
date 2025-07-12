@@ -7,7 +7,7 @@
     "puerto_memoria": 8002,
     "entradas_tlb": 2,
     "ReemplazoTLB": "FIFO",
-    "cache_entradas": 4,
+    "cache_entradas": 2,
     "cache_reemplazo": "CLOCK",
     "cache_delay": 10,
     "log_level": "DEBUG"

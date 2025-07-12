@@ -1,4 +1,7 @@
-READ 18 4
-READ 33 7
-READ 70 2
+WRITE 0 AAA         
+WRITE 32 BBB        
+WRITE 64 CCC       
+WRITE 0 DDD         
+WRITE 32 EEE        
+WRITE 64 FFF        
 EXIT

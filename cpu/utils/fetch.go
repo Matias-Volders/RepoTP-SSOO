@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-
 	//"tp-2025-1c-Con-fe-se-pasa-main/logger"
-	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 )
 
 type FetchRequest struct {
@@ -21,7 +19,7 @@ type FetchResponse struct {
 }
 
 func FetchInstruction(pid int, pc int, memoriaURL string) (string, error) {
-	logger.Logger.Info(fmt.Sprintf("## PID: %d - FETCH - Program Counter: %d", pid, pc))
+
 	fmt.Printf("[DEBUG FETCH] Llamando a %s/fetch con PID=%d, PC=%d\n", memoriaURL, pid, pc)
 
 	reqBody := FetchRequest{PID: pid, PC: pc}

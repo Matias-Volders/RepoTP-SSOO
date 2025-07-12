@@ -46,16 +46,15 @@ func (t *TLB) Buscar(pid int, pagina int) (int, bool) {
 		if entrada.PID == pid && entrada.Pagina == pagina {
 			if t.reemplazo == "LRU" {
 				// Reordenar: eliminar entrada vieja y agregar actualizada al final
-				t.entradas.Remove(e)
 				entrada.UltimoUso = time.Now()
-				t.entradas.PushBack(entrada)
+				e.Value = entrada
 			}
 			logger.Logger.Info(fmt.Sprintf("PID: %d - TLB HIT - Pagina: %d", pid, pagina))
 			logger.Logger.Info(fmt.Sprintf("TLB HIT - Marco encontrado: %d", entrada.Marco))
 			return entrada.Marco, true
 		}
 	}
-	logger.Logger.Info(fmt.Sprintf("TLB MISS - PID: %d Página: %d", pid, pagina))
+
 	return -1, false
 }
 
@@ -80,6 +79,8 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 		UltimoUso: time.Now(),
 	}
 
+	logger.Logger.Debug(fmt.Sprintf("TLB Estado - Cantidad actual: %d / Capacidad: %d", t.entradas.Len(), t.capacidad))
+
 	// Si hay espacio, simplemente agregar
 	if t.entradas.Len() < t.capacidad {
 		t.entradas.PushBack(nueva)
@@ -90,32 +91,42 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 	// TLB llena → elegir víctima según algoritmo
 	var victima *list.Element
 
+	logger.Logger.Debug("TLB llena - Se procede a buscar víctima para reemplazo")
 	switch t.reemplazo {
 	case "FIFO":
 		victima = t.entradas.Front()
 
 	case "LRU":
-		var menosUsado time.Time
+		var (
+			victimaLocal *list.Element
+			menosUsado   time.Time
+		)
+
 		for e := t.entradas.Front(); e != nil; e = e.Next() {
 			entrada := e.Value.(EntradaTLB)
-			if victima == nil || entrada.UltimoUso.Before(menosUsado) {
+			if victimaLocal == nil || entrada.UltimoUso.Before(menosUsado) {
 				menosUsado = entrada.UltimoUso
-				victima = e
+				victimaLocal = e
 			}
+		}
+
+		if victimaLocal != nil {
+			victima = victimaLocal
 		}
 	}
 
-	// Eliminar víctima y agregar nueva entrada
+	// Reemplazo si hay víctima encontrada (común a FIFO y LRU)
 	if victima != nil {
 		v := victima.Value.(EntradaTLB)
-		logger.Logger.Info(fmt.Sprintf("TLB REPLACE - PID: %d Página: %d Marco: %d", v.PID, v.Pagina, v.Marco))
+		logger.Logger.Debug(fmt.Sprintf("TLB REPLACE - PID: %d - Página %d reemplazada por Página %d (Algoritmo: %s)", v.PID, v.Pagina, pagina, t.reemplazo))
 		t.entradas.Remove(victima)
+	} else {
+		logger.Logger.Warn("TLB REPLACE - No se encontró víctima para reemplazo. Esto no debería pasar.")
 	}
 
 	t.entradas.PushBack(nueva)
 	logger.Logger.Info(fmt.Sprintf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco))
 }
-
 func (t *TLB) LimpiarPorPID(pid int) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()

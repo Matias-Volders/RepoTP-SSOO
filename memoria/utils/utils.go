@@ -582,10 +582,15 @@ func buscarFrameLibre() int {
 			ocupados[frame] = true
 		}
 	}
-
 	totalFrames := config.TamanioMemoria / pageSize
 	for i := 0; i < totalFrames; i++ {
 		if !ocupados[i] {
+			for i := 0; i < totalFrames; i++ {
+				if !ocupados[i] {
+					return i
+				}
+			}
+
 			return i
 		}
 	}
@@ -692,6 +697,10 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 	Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d",
 		pid, numLevels-1, indices[numLevels-1]))
 
+	if tabla.Entradas[indices[numLevels-1]] == nil {
+		tabla.Entradas[indices[numLevels-1]] = &EntradaPagina{}
+	}
+
 	entradaFinal := tabla.Entradas[indices[numLevels-1]]
 	frameLibre := buscarFrameLibre()
 	if frameLibre == -1 {
@@ -714,11 +723,12 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 		Logger.Info(fmt.Sprintf("## PID: %d - SWAP OUT - Página: %d - Marco: %d", pidVictima, paginaVictima, marcoReemplazado))
 
 		frameLibre = marcoReemplazado
+
 	}
 
-	if !entradaFinal.Presente {
+	if entradaFinal == nil || !entradaFinal.Presente || entradaFinal.Frame == 0 {
+
 		// Simular SWAP IN
-		frameLibre := buscarFrameLibre()
 		if frameLibre == -1 {
 			return -1, fmt.Errorf("no hay marcos libres")
 		}
@@ -730,6 +740,7 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 
 		entradaFinal.Presente = true
 		entradaFinal.Frame = frameLibre
+		tabla.Entradas[indices[numLevels-1]] = entradaFinal
 		metricasPorPID[pid].SwapIn++
 
 		Logger.Info(fmt.Sprintf("## PID: %d - SWAP IN - Página: %d - Marco: %d", pid, indices[numLevels-1], frameLibre))

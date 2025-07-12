@@ -58,15 +58,20 @@ func (cache *CachePaginas) Buscar(pid, pagina int) (*EntradaCache, bool) {
 		}
 	}
 
-	logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Miss - Pagina: %d", pid, pagina))
 	return nil, false
 }
 
 // Inserta una nueva página en la caché.
 // Si está llena, llama a reemplazarEntrada.
+// Inserta una nueva página en la caché.
+// Si está llena, llama a reemplazarEntrada.
 func (cache *CachePaginas) Agregar(pid, pagina, marco int, contenido []byte) (*EntradaCache, bool) {
 	cache.mutex.Lock()
 	defer cache.mutex.Unlock()
+
+	if cache.Tamanio == 0 {
+		return nil, false // caché deshabilitada
+	}
 
 	nueva := &EntradaCache{
 		PID:          pid,
@@ -77,20 +82,14 @@ func (cache *CachePaginas) Agregar(pid, pagina, marco int, contenido []byte) (*E
 		Usada:        true,
 	}
 
-	if cache.Tamanio == 0 {
-		// Caché deshabilitada
-		return nil, false
-	}
-
 	if len(cache.Entradas) < cache.Tamanio {
 		cache.Entradas = append(cache.Entradas, nueva)
 		logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
-		return nil, false // no hubo reemplazo
+		return nil, false
 	}
 
-	// Hay reemplazo
 	victima := cache.reemplazarEntrada(nueva)
-	logger.Infof("PID: %d - Cache Add - Pagina: %d", pid, pagina)
+	logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
 	return victima, true
 }
 
@@ -105,6 +104,7 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache 
 		case "CLOCK":
 			if !e.Usada {
 				cache.writeBackSiNecesario(e)
+				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
 				victima := e
 				cache.Entradas[cache.indiceClock] = nueva
 				cache.avanzarClock(n)
@@ -114,6 +114,7 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache 
 
 		case "CLOCK-M":
 			if !e.Usada && !e.Modificada {
+				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK-M (0,0) - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
 				victima := e
 				cache.Entradas[cache.indiceClock] = nueva
 				cache.avanzarClock(n)
@@ -121,6 +122,7 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache 
 			}
 			if !e.Usada && e.Modificada {
 				cache.writeBackSiNecesario(e)
+				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK-M (0,1) - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
 				victima := e
 				cache.Entradas[cache.indiceClock] = nueva
 				cache.avanzarClock(n)
