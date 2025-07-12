@@ -136,11 +136,6 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("[INIT DEBUG] Recibido PID=%d, Tamaño=%d, Archivo=%s", req.PID, req.Tamano, req.Archivo)
 
-	if req.Tamano <= 0 {
-		http.Error(w, "Tamaño inválido (debe ser mayor a 0)", http.StatusBadRequest)
-		Logger.Warn("Intento de crear proceso con tamaño inválido", slog.Int("PID", req.PID), slog.Int("Tamaño", req.Tamano))
-		return
-	}
 
 	// Verificar si el PID ya fue inicializado
 	if _, existe := PageTables[req.PID]; existe {
