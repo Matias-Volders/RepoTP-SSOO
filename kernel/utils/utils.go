@@ -188,7 +188,9 @@ func IniciarLoteHandler(w http.ResponseWriter, r *http.Request) {
 	for _, proc := range datos.Procesos {
 		pid := ObtenerSiguientePID()
 		pcb := CrearPCB(pid, "NEW")
+		muColaNew.Lock()
 		ColaNew = append(ColaNew, pcb)
+		muColaNew.Unlock()
 		LogSyscall(pcb.PID, "INIT_PROC")
 		LogCreacionProceso(pcb.PID)
 		CanalNew <- struct{}{}
@@ -260,6 +262,7 @@ var muColaNew sync.Mutex
 var muColaBlocked sync.Mutex
 var muColaSuspBlocked sync.Mutex
 var muColaSuspReady sync.Mutex
+var muNuevaCola
 
 //var muEstadoCPUs sync.Mutex
 
@@ -411,12 +414,15 @@ func planificarLargoFIFO() {
 		fmt.Println(" No hay memoria suficiente para admitir NEW")
 		return
 	}
-
+	muColaNew.Lock()
 	proceso := ColaNew[0]
 	ColaNew = ColaNew[1:]
+	muColaNew.Unlock
 	if EnviarProcesoAMemoriaYConfirmar(proceso) {
 		proceso.CambiarEstado("READY")
+		muColaReady.Lock()
 		ColaReady = append(ColaReady, proceso)
+		muColaReady.Unlock()
 		CanalReady <- struct{}{}
 		fmt.Printf("Proceso PID %d admitido a READY con tamaño %d\n", proceso.PID, proceso.Tamanio)
 	} else {
@@ -447,13 +453,16 @@ func planificarLargoPMCP() {
 			fmt.Println(" No hay más procesos seleccionables en NEW")
 			break
 		}
-
+		muColaNew.Lock()
 		ColaNew = removerDeCola(ColaNew, menor)
+		muColaNew.Unlock()
 
 		if EnviarProcesoAMemoriaYConfirmar(menor) {
 			menor.CambiarEstado("READY")
+			muColaReady.Lock()
 			ColaReady = append(ColaReady, menor)
 			CanalReady <- struct{}{}
+			muColaReady.Unlock()
 			fmt.Printf(" Proceso PID %d admitido a READY con tamaño %d\n", menor.PID, menor.Tamanio)
 		} else {
 			fmt.Printf("❌ Memoria rechazó iniciar PID %d → deteniendo ciclo de admisión\n", menor.PID)
@@ -555,13 +564,14 @@ func planificarFIFO() {
 	var proceso *PCB
 
 	// Elegir proceso READY (ya se sabe que hay al menos uno, porque CanalReady despertó)
-	muColaReady.Lock()
 	fmt.Printf("➡ ColaReady LEN antes de elegir: %d\n", len(ColaReady))
 
 	nuevaCola := []*PCB{}
 	for len(ColaReady) > 0 {
+		muColaReady.Lock()
 		candidato := ColaReady[0]
 		ColaReady = ColaReady[1:]
+		muColaReady.Unlock()
 		fmt.Printf("🔎 Inspeccionando PID=%d Estado=%s\n", candidato.PID, candidato.EstadoActual)
 
 		if candidato.EstadoActual == "READY" {
@@ -569,12 +579,13 @@ func planificarFIFO() {
 			fmt.Printf(" Seleccionado PID=%d\n", candidato.PID)
 			break
 		}
-
+		muNuevaCola.Lock()
 		nuevaCola = append(nuevaCola, candidato)
-
+		muNuevaCola.Unlock()
+		
 		fmt.Printf("DESCARTADO PID=%d en estado %s\n", candidato.PID, candidato.EstadoActual)
 	}
-
+	muColaReady.Lock()
 	ColaReady = append(nuevaCola, ColaReady...)
 	muColaReady.Unlock()
 
@@ -724,11 +735,11 @@ func planificarSJF() {
 	var proceso *PCB
 
 	// Elegir proceso con menor estimación
-	muColaReady.Lock()
 	fmt.Printf("➡ ColaReady LEN antes de elegir: %d\n", len(ColaReady))
 
 	candidato := seleccionarSJF(ColaReady)
 	if candidato != nil {
+		muColaReady.Lock()
 		ColaReady = removerDeCola(ColaReady, candidato)
 		if candidato.EstadoActual == "READY" {
 			proceso = candidato
@@ -936,11 +947,15 @@ func seleccionarSJF(cola []*PCB) *PCB {
 	return elegido
 }
 func removerDeCola(cola []*PCB, objetivo *PCB) []*PCB {
+	muNuevaCola.Lock()
 	nuevaCola := []*PCB{}
+	muNuevaCola.Unlock()
 	for _, p := range cola {
 
 		if p != objetivo {
+			muNuevaCola.Lock()
 			nuevaCola = append(nuevaCola, p)
+			muNuevaCola.Unlock() //LINEA HASTA LA QUE LLEGUE PONIENDO MUTEX
 		}
 	}
 	return nuevaCola
