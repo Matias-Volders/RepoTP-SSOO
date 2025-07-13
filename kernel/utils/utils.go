@@ -30,8 +30,8 @@ func CrearProcesoInicial(args []string) {
 	// 📌 Parsear argumentos
 	archivoRelativo := args[1]
 	tamanio, err := strconv.Atoi(args[2])
-	if err != nil || tamanio <= 0 {
-		log.Fatalf("❌ El tamaño del proceso debe ser un número entero válido. Recibido: %s", args[2])
+	if err != nil
+		log.Fatalf("❌error creando proceso")
 	}
 
 	// 📌 Obtener ruta absoluta del archivo
