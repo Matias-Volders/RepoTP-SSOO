@@ -1171,8 +1171,9 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			p.CambiarEstado("READY")
+			muColaReady.Lock()
 			ColaReady = append(ColaReady, p)
-			LogFinIO(p.PID)
+			muColaReady.Unlock()			LogFinIO(p.PID)
 
 			// Cancelar timer de suspensión si estaba corriendo
 			if p.CancelarSuspension != nil {
@@ -1628,8 +1629,9 @@ func reencolarSiCorresponde(p *PCB) {
 		}
 	}
 
+	muColaReady.Lock()
 	ColaReady = append(ColaReady, p)
-
+	muColaReady.Unlock()
 	select {
 	case CanalReady <- struct{}{}:
 		log.Printf(" PID %d reencolado a READY y se notificó al planificador", p.PID)
@@ -1642,8 +1644,9 @@ func removerDeColaPorPID(cola []*PCB, pid int) []*PCB {
 	nuevaCola := []*PCB{}
 	for _, p := range cola {
 		if p.PID != pid {
+			muNuevaCola.Lock()
 			nuevaCola = append(nuevaCola, p)
-		}
+			muNuevaCola.Unlock()		}
 	}
 	return nuevaCola
 }
@@ -2011,8 +2014,8 @@ func VerificarAdmisiones() {
 
 	// Primero SUSP.READY
 	for len(ColaSuspReady) > 0 && HayMemoriaDisponible() {
-		p := ColaSuspReady[0]
 		muColaSuspReady.Lock()
+		p := ColaSuspReady[0]
 		ColaSuspReady = ColaSuspReady[1:]
 		muColaSuspReady.Unlock()
 		if TraerDeSwapAMemoria(p) {
@@ -2027,7 +2030,9 @@ func VerificarAdmisiones() {
 	}
 
 	// Después NEW (si no hay SUSP.READY)
+	muColaNew.Lock()
 	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible() {
+	muColaNew.Unlock()		
 		//  En vez de llamar planificarLargoPMCP() directo,
 		// Mando señal para que PlanificadorLargoPlazo se encargue.
 		if len(CanalNew) == 0 {
