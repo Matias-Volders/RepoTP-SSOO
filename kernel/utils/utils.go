@@ -261,6 +261,8 @@ var muColaBlocked sync.Mutex
 var muColaSuspBlocked sync.Mutex
 var muColaSuspReady sync.Mutex
 
+//var muEstadoCPUs sync.Mutex
+
 // -----------------------------------------------------------------------------
 // funcion cambiadora de estados
 // -----------------------------------------------------------------------------
@@ -1121,9 +1123,16 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	// 1 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
 	for i, p := range ColaSuspBlocked {
 		if p.PID == data.PID {
+			muColaSuspBlocked.Lock()
 			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
+			muColaSuspBlocked.Unlock()
+			
 			p.CambiarEstado("SUSP_READY")
+			
+			muColaSuspReady.Lock()
 			ColaSuspReady = append(ColaSuspReady, p)
+			muColaSuspReady.Unlock()
+			
 			log.Printf(" PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
 
 			//  Intentar traerlo a memoria
@@ -1136,8 +1145,9 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	// 2 Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
 	for i, p := range ColaBlocked {
 		if p.PID == data.PID {
+			muColaBlocked.Lock()
 			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
-
+			muColaBlocked.Unlock()
 			//  Check importante
 			if p.EstadoActual == "EXIT" {
 				fmt.Printf(" Handler IO: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
@@ -1423,7 +1433,17 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	/*if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
+		if datos.Duracion > 0 {
+			if datos.Motivo == "NO_OP" || datos.Motivo == "NOOP" || datos.Motivo == "EXIT" || datos.Motivo == "IO" || datos.Motivo == "INTERRUPCION" {
+				manejarDevolucionDeCPU(proceso, datos.Duracion)
+			}
+		}*/
 	switch datos.Motivo {
+	case "INTERRUPCION":
+		reencolarSiCorresponde(proceso)
+	case "NOOP":
+		reencolarSiCorresponde(proceso)	
 	case "EXIT":
 		proceso.CambiarEstado("EXIT")
 
@@ -1442,9 +1462,13 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 		// Notificar a Memoria
 		NotificarFinProcesoAMemoria(proceso.PID)
-
+		muColaReady.Lock()
+		ColaReady = removerDeColaPorPID(ColaReady, proceso.PID)
+		muColaReady.Unlock()
 		// 🔥 LIBERAR CPU (clave = ip:puerto real)
+		muProcesosEnEjecucion.Lock()
 		delete(ProcesosEnEjecucion, clave)
+		muProcesosEnEjecucion.Unlock()
 		log.Printf("🧹 Eliminado proceso en ejecución en clave %s", clave)
 
 		//  TOKEN GLOBAL
@@ -1491,6 +1515,8 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		// Cambiar a estado BLOQUEADO
 		proceso.PC = datos.PC
 		proceso.CambiarEstado("BLOCKED")
+		
+		/*
 		delete(ProcesosEnEjecucion, clave)
 		CPUsDisponibles <- struct{}{}
 		select {
@@ -1499,8 +1525,12 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		default:
 			log.Printf(" EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
 		}
+  		*/
+		
 		// Encolar en la cola específica del dispositivo
+		muColaBlocked.Lock()
 		ColaBlocked = append(ColaBlocked, proceso)
+		muColaBlocked.Unlock()
 		ColasBlockedPorDispositivo[datos.Dispositivo] = append(ColasBlockedPorDispositivo[datos.Dispositivo], proceso)
 		// Enviar al módulo IO
 		go EnviarIO(datos.Dispositivo, datos.PID, datos.Tiempo)
@@ -1512,10 +1542,22 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		EnviarInterrupcion(ip, puerto)
 		// Iniciar timer de suspensión
 		go iniciarTimerSuspension(proceso)
+		muProcesosEnEjecucion.Lock()
+		delete(ProcesosEnEjecucion, clave)
+		muProcesosEnEjecucion.Unlock()
+		CPUsDisponibles <- struct{}{}
+			select {
+			case globals.EstadoCPUs[clave] <- struct{}{}:
+				// ok
+			default:
+				log.Printf("⚠️ EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
+			}
+		
+		/*
 	case "INTERRUPCION":
 		proceso.CambiarEstado("READY")
 		CanalReady <- struct{}{}
-		/*
+		
 			case "NOOP", "NO_OP":
 				// Acá actualizamos el PC recibido
 
@@ -1527,6 +1569,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 					log.Printf(" Ignorado NOOP recibido en modo %s (PID=%d)", globals.ConfigGlobal.SchedulerAlgorithm, datos.PID)
 				}
 		*/
+		
 	case "DUMP_MEMORY":
 		log.Printf(" Recibida syscall DUMP del PID %d", datos.PID)
 		LogSyscall(proceso.PID, "DUMP_MEMORY")
