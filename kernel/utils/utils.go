@@ -30,7 +30,7 @@ func CrearProcesoInicial(args []string) {
 	// 📌 Parsear argumentos
 	archivoRelativo := args[1]
 	tamanio, err := strconv.Atoi(args[2])
-	if err != nil
+	if err != nil{
 		log.Fatalf("❌error creando proceso")
 	}
 
@@ -262,7 +262,7 @@ var muColaNew sync.Mutex
 var muColaBlocked sync.Mutex
 var muColaSuspBlocked sync.Mutex
 var muColaSuspReady sync.Mutex
-var muNuevaCola
+var muNuevaCola sync.Mutex
 
 //var muEstadoCPUs sync.Mutex
 
@@ -417,7 +417,7 @@ func planificarLargoFIFO() {
 	muColaNew.Lock()
 	proceso := ColaNew[0]
 	ColaNew = ColaNew[1:]
-	muColaNew.Unlock
+	muColaNew.Unlock()
 	if EnviarProcesoAMemoriaYConfirmar(proceso) {
 		proceso.CambiarEstado("READY")
 		muColaReady.Lock()
@@ -1173,7 +1173,8 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			p.CambiarEstado("READY")
 			muColaReady.Lock()
 			ColaReady = append(ColaReady, p)
-			muColaReady.Unlock()			LogFinIO(p.PID)
+			muColaReady.Unlock()
+			LogFinIO(p.PID)
 
 			// Cancelar timer de suspensión si estaba corriendo
 			if p.CancelarSuspension != nil {
