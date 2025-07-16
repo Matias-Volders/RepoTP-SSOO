@@ -24,20 +24,20 @@ import (
 
 func CrearProcesoInicial(args []string) {
 	if len(args) < 3 {
-		log.Fatal("❌ Se requieren 2 argumentos: [archivo_pseudocodigo] [tamanio_proceso]")
+		log.Fatal(" Se requieren 2 argumentos: [archivo_pseudocodigo] [tamanio_proceso]")
 	}
 
 	// 📌 Parsear argumentos
 	archivoRelativo := args[1]
 	tamanio, err := strconv.Atoi(args[2])
 	if err != nil {
-		log.Fatalf("❌error creando proceso")
+		log.Fatalf("error creando proceso")
 	}
 
 	// 📌 Obtener ruta absoluta del archivo
 	archivoAbs, err := filepath.Abs(archivoRelativo)
 	if err != nil {
-		log.Fatalf("❌ No se pudo obtener la ruta absoluta del archivo: %v", err)
+		log.Fatalf(" No se pudo obtener la ruta absoluta del archivo: %v", err)
 	}
 
 	// 📌 Crear PCB con estado NEW
@@ -311,7 +311,7 @@ func PlanificadorLargoPlazo() {
 /*
 func PlanificadorLargoPlazo() {
 	for {
-		fmt.Printf("\n🟢 [LARGO PLAZO] Esperando señal en CanalNew\n")
+		fmt.Printf("\n [LARGO PLAZO] Esperando señal en CanalNew\n")
 		<-CanalNew
 
 		switch globals.ConfigGlobal.ReadyIngressAlgorithm {
@@ -361,7 +361,7 @@ func planificarLargoFIFO() {
 
 func planificarLargoPMCP() {
 	if len(ColaSuspReady) > 0 {
-		fmt.Println("❌ No se puede admitir de NEW: hay procesos en SUSP READY")
+		fmt.Println(" No se puede admitir de NEW: hay procesos en SUSP READY")
 		return
 	}
 
@@ -373,7 +373,7 @@ func planificarLargoPMCP() {
 	for {
 		//  NUEVO: Consultar memoria antes de cada admisión
 		if !HayMemoriaDisponible() {
-			fmt.Println("❌ No hay más memoria disponible, deteniendo admisión PMCP")
+			fmt.Println(" No hay más memoria disponible, deteniendo admisión PMCP")
 			break
 		}
 
@@ -396,7 +396,7 @@ func planificarLargoPMCP() {
 			muColaReady.Unlock()
 			fmt.Printf(" Proceso PID %d admitido a READY con tamaño %d\n", menor.PID, menor.Tamanio)
 		} else {
-			fmt.Printf("❌ Memoria rechazó iniciar PID %d → deteniendo ciclo de admisión\n", menor.PID)
+			fmt.Printf(" Memoria rechazó iniciar PID %d → deteniendo ciclo de admisión\n", menor.PID)
 			break
 		}
 	}
@@ -413,13 +413,13 @@ func EnviarProcesoAMemoriaYConfirmar(p *PCB) bool {
 
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
 	if err != nil {
-		log.Printf("❌ Error al enviar proceso PID %d a /init: %v", p.PID, err)
+		log.Printf(" Error al enviar proceso PID %d a /init: %v", p.PID, err)
 		return false
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("❌ Memoria devolvió error al crear PID %d (status %d)", p.PID, resp.StatusCode)
+		log.Printf(" Memoria devolvió error al crear PID %d (status %d)", p.PID, resp.StatusCode)
 		return false
 	}
 
@@ -469,14 +469,14 @@ func DespacharProcesoACPU(pcb *PCB, ip string, puerto int) bool {
 // -------------------------------------------
 
 func PlanificadorCortoPlazo() {
-	fmt.Println("🌀 Planificador Corto Plazo INICIADO") // 🔍 VERIFICACIÓN
+	fmt.Println("Planificador Corto Plazo INICIADO") // VERIFICACIÓN
 	for {
 		<-CanalReady
 		log.Printf(" Señal recibida en CanalReady (PlanificadorCortoPlazo)")
 
 		switch globals.ConfigGlobal.SchedulerAlgorithm {
 		case "FIFO":
-			fmt.Println("➡ Entrando a planificarFIFO desde Corto Plazo") // 🔍 VERIFICACIÓN
+			fmt.Println("➡ Entrando a planificarFIFO desde Corto Plazo") // VERIFICACIÓN
 			go planificarFIFO()
 		case "SJF":
 			go planificarSJF()
@@ -491,7 +491,7 @@ func PlanificadorCortoPlazo() {
 //var muPlanificador sync.Mutex
 
 func planificarFIFO() {
-	fmt.Println("\n🌀 Iniciando planificarFIFO")
+	fmt.Println("\nIniciando planificarFIFO")
 
 	var proceso *PCB
 
@@ -526,7 +526,7 @@ func planificarFIFO() {
 		return
 	}
 
-	fmt.Printf("🕓 Esperando CPU disponible para PID=%d\n", proceso.PID)
+	fmt.Printf(" Esperando CPU disponible para PID=%d\n", proceso.PID)
 	<-CPUsDisponibles
 
 	// Intentar encontrar CPU realmente libre
@@ -571,7 +571,7 @@ func planificarFIFO() {
 
 /*
 func planificarSJF() {
-	fmt.Println("\n🌀 Iniciando planificarSJF")
+	fmt.Println("\nIniciando planificarSJF")
 
 	var mejor *PCB
 
@@ -587,7 +587,7 @@ func planificarSJF() {
 		fmt.Printf("🔎 Inspeccionando PID=%d Estado=%s Estimación=%.2f\n", candidato.PID, candidato.EstadoActual, candidato.EstimadoRafaga)
 
 		if candidato.EstadoActual != "READY" {
-			fmt.Printf("❌ DESCARTADO PID=%d en estado %s\n", candidato.PID, candidato.EstadoActual)
+			fmt.Printf(" DESCARTADO PID=%d en estado %s\n", candidato.PID, candidato.EstadoActual)
 			continue
 		}
 
@@ -607,11 +607,11 @@ func planificarSJF() {
 	muColaReady.Unlock()
 
 	if mejor == nil {
-		fmt.Println("⚠️ ColaReady vacía o sin procesos válidos")
+		fmt.Println(" ColaReady vacía o sin procesos válidos")
 		return
 	}
 
-	fmt.Printf("🕓 Esperando CPU disponible para PID=%d\n", mejor.PID)
+	fmt.Printf(" Esperando CPU disponible para PID=%d\n", mejor.PID)
 	<-CPUsDisponibles
 
 	// Buscar CPU libre
@@ -624,11 +624,11 @@ func planificarSJF() {
 		muProcesosEnEjecucion.Unlock()
 
 		if enUso {
-			fmt.Printf("⛔️ CPU OCUPADA (%s), saltando\n", clave)
+			fmt.Printf(" CPU OCUPADA (%s), saltando\n", clave)
 			continue
 		}
 
-		fmt.Printf("✅ CPU LIBRE encontrada: %s\n", clave)
+		fmt.Printf(" CPU LIBRE encontrada: %s\n", clave)
 		if DespacharProcesoACPU(mejor, cpu.IP, cpu.Puerto) {
 			muProcesosEnEjecucion.Lock()
 			ProcesosEnEjecucion[clave] = mejor
@@ -636,7 +636,7 @@ func planificarSJF() {
 
 			mejor.CambiarEstado("RUNNING")
 
-			// 🔥 Limpiar ColaReady del proceso despachado
+			//  Limpiar ColaReady del proceso despachado
 			muColaReady.Lock()
 			ColaReady = removerDeColaPorPID(ColaReady, mejor.PID)
 			muColaReady.Unlock()
@@ -647,13 +647,13 @@ func planificarSJF() {
 	}
 
 	if !dispatched {
-		fmt.Println("⚠️ No encontré CPU libre tras obtener token. Reencolando...")
+		fmt.Println(" No encontré CPU libre tras obtener token. Reencolando...")
 
 		muColaReady.Lock()
 		if mejor.EstadoActual == "READY" {
 			ColaReady = append([]*PCB{mejor}, ColaReady...)
 		} else {
-			fmt.Printf("⚠️ No se reencola PID=%d porque su estado es %s\n", mejor.PID, mejor.EstadoActual)
+			fmt.Printf(" No se reencola PID=%d porque su estado es %s\n", mejor.PID, mejor.EstadoActual)
 		}
 		muColaReady.Unlock()
 
@@ -664,7 +664,7 @@ func planificarSJF() {
 */
 
 func planificarSJF() {
-	fmt.Println("\n🌀 Iniciando planificarSJF")
+	fmt.Println("\nIniciando planificarSJF")
 
 	var proceso *PCB
 
@@ -675,19 +675,19 @@ func planificarSJF() {
 	if candidato != nil {
 		muColaReady.Lock()
 		ColaReady = removerDeCola(ColaReady, candidato)
+		muColaReady.Unlock()
 		if candidato.EstadoActual == "READY" {
 			proceso = candidato
 			fmt.Printf(" Seleccionado PID=%d con estimación %.2f\n", proceso.PID, proceso.EstimadoRafaga)
 		}
 	}
-	muColaReady.Unlock()
 
 	if proceso == nil {
 		fmt.Println(" No hay proceso READY disponible en ColaReady")
 		return
 	}
 
-	fmt.Printf("🕓 Esperando token global de CPU disponible para PID=%d\n", proceso.PID)
+	fmt.Printf(" Esperando token global de CPU disponible para PID=%d\n", proceso.PID)
 	<-CPUsDisponibles
 
 	dispatched := false
@@ -730,26 +730,37 @@ func planificarSJF() {
 }
 
 func planificarSRT() {
-	fmt.Println("\n🌀 Iniciando planificarSRT")
+	fmt.Println("\nIniciando planificarSRT")
 
-	// 🔪 Chequear si hay que desalojar algún proceso
+	// Chequear si hay que desalojar algún proceso
 	muColaReady.Lock()
 	mejorReady := seleccionarSJF(ColaReady)
 	muColaReady.Unlock()
-
 	if mejorReady != nil {
+
 		muProcesosEnEjecucion.Lock()
-		for idCPU, enCPU := range ProcesosEnEjecucion {
+		fmt.Printf("--------------------------------------------------------------")
+		fmt.Printf("LEN(ProcesosEnEjecucion): %d\n", len(ProcesosEnEjecucion))
+		for k := range ProcesosEnEjecucion {
+			fmt.Println("Clave activa en ProcesosEnEjecucion:", k)
+		}
+		fmt.Printf("--------------------------------------------------------------")
+		for idCPU, enCPU := range ProcesosEnEjecucion { // MIRAR ERROR ACA
+			fmt.Printf("-------------------------ENTRE AL FOR----------------------------")
+			fmt.Printf("Comparando: Ready PID=%d (%.2f) vs CPU PID=%d (%.2f)\n",
+				mejorReady.PID, mejorReady.EstimadoRafaga,
+				enCPU.PID, enCPU.EstimadoRafaga)
+
 			if mejorReady.EstimadoRafaga < enCPU.EstimadoRafaga {
-				fmt.Printf("🔄 Desalojando PID=%d (CPU=%s) por PID=%d con mejor estimación %.2f\n", enCPU.PID, idCPU, mejorReady.PID, mejorReady.EstimadoRafaga)
+
+				fmt.Printf(" Desalojando PID=%d (CPU=%s) por PID=%d con mejor estimación %.2f\n", enCPU.PID, idCPU, mejorReady.PID, mejorReady.EstimadoRafaga)
 				LogDesalojoSJF(enCPU.PID)
 				EnviarInterrupcionCPU(idCPU)
+
 			}
 		}
-		muProcesosEnEjecucion.Unlock()
 	}
-
-	// 🧠 Reutilizamos la lógica de SJF para despachar al mejor proceso
+	// Reutilizamos la lógica de SJF para despachar al mejor proceso
 	planificarSJF()
 }
 
@@ -1059,7 +1070,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 				p.CancelarSuspension = nil
 			}
 
-			// ✅ Encolado y señal al planificador en un solo lugar
+			//  Encolado y señal al planificador en un solo lugar
 			reencolarSiCorresponde(p)
 
 			w.WriteHeader(http.StatusOK)
@@ -1243,7 +1254,7 @@ func EnviarInterrupcion(ip string, puerto int) {
 		return
 	}
 	defer resp.Body.Close()
-	log.Printf("🔔 Interrupción enviada a CPU %s:%d", ip, puerto)
+	log.Printf("Interrupción enviada a CPU %s:%d", ip, puerto)
 }
 
 /*
@@ -1305,36 +1316,36 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			muColaReady.Lock()
 			ColaReady = removerDeColaPorPID(ColaReady, proceso.PID)
 			muColaReady.Unlock()
-			// 🔥 LIBERAR CPU (clave = ip:puerto real)
+			//  LIBERAR CPU (clave = ip:puerto real)
 			muProcesosEnEjecucion.Lock()
 			delete(ProcesosEnEjecucion, clave)
 			muProcesosEnEjecucion.Unlock()
-			log.Printf("🧹 Eliminado proceso en ejecución en clave %s", clave)
+			log.Printf("Eliminado proceso en ejecución en clave %s", clave)
 
-			// ✅ TOKEN GLOBAL
+			//  TOKEN GLOBAL
 			select {
 			case CPUsDisponibles <- struct{}{}:
-				log.Printf("✅ Token devuelto a CPUsDisponibles (EXIT)")
+				log.Printf(" Token devuelto a CPUsDisponibles (EXIT)")
 			default:
-				log.Printf("⚠️ CPUsDisponibles ya estaba lleno (EXIT)")
+				log.Printf(" CPUsDisponibles ya estaba lleno (EXIT)")
 			}
 
-			// ✅ TOKEN POR CPU
+			//  TOKEN POR CPU
 			if sem, ok := globals.EstadoCPUs[clave]; ok {
 				select {
 				case sem <- struct{}{}:
-					log.Printf("✅ CPU %s liberada correctamente (EXIT)", clave)
+					log.Printf(" CPU %s liberada correctamente (EXIT)", clave)
 				default:
-					log.Printf("⚠️ CPU %s ya estaba libre (EXIT)", clave)
+					log.Printf(" CPU %s ya estaba libre (EXIT)", clave)
 				}
 			} else {
-				log.Printf("🚨 No existe EstadoCPUs para clave '%s', NO se libera nada", clave)
+				log.Printf(" No existe EstadoCPUs para clave '%s', NO se libera nada", clave)
 			}
 
-			// ✅ Verificar si hay procesos pendientes en READY
+			//  Verificar si hay procesos pendientes en READY
 			muColaReady.Lock()
 			if len(ColaReady) > 0 {
-				log.Printf("✅ Hay procesos en READY al terminar PID %d. Notificando planificador.", datos.PID)
+				log.Printf(" Hay procesos en READY al terminar PID %d. Notificando planificador.", datos.PID)
 				CanalReady <- struct{}{}
 			}
 			muColaReady.Unlock()
@@ -1381,11 +1392,11 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			case globals.EstadoCPUs[clave] <- struct{}{}:
 				// ok
 			default:
-				log.Printf("⚠️ EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
+				log.Printf(" EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
 			}
 
 		case "DUMP_MEMORY":
-			log.Printf("🟢 Recibida syscall DUMP del PID %d", datos.PID)
+			log.Printf(" Recibida syscall DUMP del PID %d", datos.PID)
 			LogSyscall(proceso.PID, "DUMP_MEMORY")
 			proceso.PC = datos.PC
 
@@ -1424,24 +1435,40 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 	proceso := ProcesosEnEjecucion[clave]
 
-	if (globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT") &&
-		(datos.Motivo == "NOOP" || datos.Motivo == "INTERRUPCION") &&
-		datos.Duracion > 0 {
-		manejarDevolucionDeCPU(proceso, datos.Duracion)
-	}
-	/*
-		if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
-			if datos.Duracion > 0 {
+	if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" {
+		if datos.Duracion > 0 {
+			if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" {
 				manejarDevolucionDeCPU(proceso, datos.Duracion)
 			}
 		}
-
-		/*if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
+	}
+	if globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
 		if datos.Duracion > 0 {
-			if datos.Motivo == "NO_OP" || datos.Motivo == "NOOP" || datos.Motivo == "EXIT" || datos.Motivo == "IO" || datos.Motivo == "INTERRUPCION" {
+			if datos.Motivo == "IO" || datos.Motivo == "NOOP" || datos.Motivo == "NO_OP" || datos.Motivo == "DUMP_MEMORY" {
 				manejarDevolucionDeCPU(proceso, datos.Duracion)
 			}
-		}*/
+		}
+	}
+	/*
+		if (globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT") &&
+			(datos.Motivo == "NOOP" || datos.Motivo == "INTERRUPCION") &&
+			datos.Duracion > 0 {
+			manejarDevolucionDeCPU(proceso, datos.Duracion)
+		}
+
+		/*
+			if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
+				if datos.Duracion > 0 {
+					manejarDevolucionDeCPU(proceso, datos.Duracion)
+				}
+			}
+
+			/*if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
+			if datos.Duracion > 0 {
+				if datos.Motivo == "NO_OP" || datos.Motivo == "NOOP" || datos.Motivo == "EXIT" || datos.Motivo == "IO" || datos.Motivo == "INTERRUPCION" {
+					manejarDevolucionDeCPU(proceso, datos.Duracion)
+				}
+			}*/
 	switch datos.Motivo {
 	case "INTERRUPCION":
 		reencolarSiCorresponde(proceso)
@@ -1470,11 +1497,11 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		muColaReady.Lock()
 		ColaReady = removerDeColaPorPID(ColaReady, proceso.PID)
 		muColaReady.Unlock()
-		// 🔥 LIBERAR CPU (clave = ip:puerto real)
+		//  LIBERAR CPU (clave = ip:puerto real)
 		muProcesosEnEjecucion.Lock()
 		delete(ProcesosEnEjecucion, clave)
 		muProcesosEnEjecucion.Unlock()
-		log.Printf("🧹 Eliminado proceso en ejecución en clave %s", clave)
+		log.Printf("Eliminado proceso en ejecución en clave %s", clave)
 
 		//  TOKEN GLOBAL
 		select {
@@ -1493,7 +1520,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 				log.Printf(" CPU %s ya estaba libre (EXIT)", clave)
 			}
 		} else {
-			log.Printf("🚨 No existe EstadoCPUs para clave '%s', NO se libera nada", clave)
+			log.Printf(" No existe EstadoCPUs para clave '%s', NO se libera nada", clave)
 		}
 
 		//  Verificar si hay procesos pendientes en READY
@@ -1555,7 +1582,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 		disp := DatosDispositivoLibre(datos.Dispositivo)
 		if disp == nil {
-			log.Printf("❌No hay IO disponible de tipo %s", datos.Dispositivo)
+			log.Printf("No hay IO disponible de tipo %s", datos.Dispositivo)
 			return
 		}
 		// Usar disp.IP y disp.Puerto
@@ -1579,7 +1606,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			case globals.EstadoCPUs[clave] <- struct{}{}:
 				// ok
 			default:
-				log.Printf("⚠️ EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
+				log.Printf(" EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
 			}
 
 			/*
@@ -1635,7 +1662,7 @@ func reencolarSiCorresponde(p *PCB) {
 		log.Printf(" PID %d está ejecutando, no se reencola", p.PID)
 		return
 	}
-	// 🔍 Verificamos si ya está en la ColaReady
+	// Verificamos si ya está en la ColaReady
 	muColaReady.Lock()
 	defer muColaReady.Unlock()
 	for _, existente := range ColaReady {
@@ -1710,7 +1737,7 @@ func HandlerSyscallDumpInternal(proceso *PCB, ipCPU string, puertoCPU string, pc
 	ok := SolicitarDumpEnMemoria(pid)
 	if !ok {
 		// En caso de error → mandar a EXIT
-		log.Printf("❌ Error al hacer dump en Memoria. PID %d va a EXIT", pid)
+		log.Printf(" Error al hacer dump en Memoria. PID %d va a EXIT", pid)
 		muCambiarEstado.Lock()
 		proceso.CambiarEstado("EXIT")
 		muCambiarEstado.Unlock()
@@ -1750,13 +1777,13 @@ func SolicitarDumpEnMemoria(pid int) bool {
 	// Hacer el POST
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
 	if err != nil {
-		log.Printf("❌ Error al pedir dump a Memoria: %v", err)
+		log.Printf(" Error al pedir dump a Memoria: %v", err)
 		return false
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("❌ Memoria devolvió error al hacer dump para PID %d", pid)
+		log.Printf(" Memoria devolvió error al hacer dump para PID %d", pid)
 		return false
 	}
 
@@ -1797,7 +1824,7 @@ func HandlerSyscallDump(w http.ResponseWriter, r *http.Request) {
 
 	if proceso == nil {
 		http.Error(w, fmt.Sprintf("PID %d no está en ejecución", pid), http.StatusNotFound)
-		log.Printf("❌ PID %d no encontrado en ejecución para DUMP_MEMORY", pid)
+		log.Printf(" PID %d no encontrado en ejecución para DUMP_MEMORY", pid)
 		return
 	}
 
@@ -1829,8 +1856,8 @@ func HandlerSyscallDump(w http.ResponseWriter, r *http.Request) {
 	ok := SolicitarDumpEnMemoria(pid)
 
 	if !ok {
-		// ❌ Caso de error → mandar a EXIT
-		log.Printf("❌ Error al hacer dump en Memoria. PID %d va a EXIT", pid)
+		//  Caso de error → mandar a EXIT
+		log.Printf(" Error al hacer dump en Memoria. PID %d va a EXIT", pid)
 		muCambiarEstado.Lock()
 		proceso.CambiarEstado("EXIT")
 		muCambiarEstado.Unlock()
@@ -1914,7 +1941,7 @@ func manejarDevolucionDeCPU(proceso *PCB, tiempoReal int) {
 	proceso.UltimaRafagaReal = tiempoReal
 	proceso.EstimadoRafaga = alpha*float64(tiempoReal) + (1-alpha)*proceso.EstimadoRafaga
 
-	log.Printf("📈 Estimación actualizada - PID=%d: T_real=%d, nueva estimación=%.2f (α=%.2f)",
+	log.Printf("Estimación actualizada - PID=%d: T_real=%d, nueva estimación=%.2f (α=%.2f)",
 		proceso.PID, tiempoReal, proceso.EstimadoRafaga, alpha)
 	if tiempoReal <= 0 {
 		log.Printf(" Tiempo de ráfaga inválido (PID=%d): %d", proceso.PID, tiempoReal)
@@ -1924,7 +1951,7 @@ func manejarDevolucionDeCPU(proceso *PCB, tiempoReal int) {
 
 func manejarDevolucionDeCPU(proceso *PCB, tiempoReal int) {
 	if tiempoReal <= 0 {
-		log.Printf("⚠️ Tiempo de ráfaga inválido (PID=%d): %d", proceso.PID, tiempoReal)
+		log.Printf(" Tiempo de ráfaga inválido (PID=%d): %d", proceso.PID, tiempoReal)
 		return
 	}
 
@@ -1934,7 +1961,7 @@ func manejarDevolucionDeCPU(proceso *PCB, tiempoReal int) {
 	nuevaEstimacion := alpha*float64(tiempoReal) + (1-alpha)*proceso.EstimadoRafaga
 	proceso.EstimadoRafaga = nuevaEstimacion
 
-	log.Printf("📈 Estimación actualizada - PID=%d: T_real=%dms, nueva estimación=%.2f (α=%.2f)",
+	log.Printf("Estimación actualizada - PID=%d: T_real=%dms, nueva estimación=%.2f (α=%.2f)",
 		proceso.PID, tiempoReal, nuevaEstimacion, alpha)
 }
 
@@ -2036,7 +2063,7 @@ func NotificarSuspensionAMemoria(p *PCB) {
 }
 
 func NotificarFinProcesoAMemoria(pid int) {
-	log.Printf("⚡️ Notificando fin de PID %d a Memoria", pid)
+	log.Printf(" Notificando fin de PID %d a Memoria", pid)
 
 	url := fmt.Sprintf("http://%s:%d/finalizar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
@@ -2140,13 +2167,13 @@ func CargarEnMemoria(p *PCB) bool {
 	body, _ := json.Marshal(map[string]int{"pid": p.PID})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
 	if err != nil {
-		log.Printf("❌ Error al pedir /des_suspender para PID %d: %v", p.PID, err)
+		log.Printf(" Error al pedir /des_suspender para PID %d: %v", p.PID, err)
 		return false
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("❌ Memoria devolvió error al cargar PID %d (status %d)", p.PID, resp.StatusCode)
+		log.Printf(" Memoria devolvió error al cargar PID %d (status %d)", p.PID, resp.StatusCode)
 		return false
 	}
 

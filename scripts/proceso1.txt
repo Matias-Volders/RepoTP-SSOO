@@ -2,19 +2,7 @@ NOOP
 NOOP
 NOOP
 NOOP
-INIT_PROC scripts/proceso_corto.txt 64
-NOOP
-NOOP
-NOOP
-NOOP
-INIT_PROC scripts/proceso_medio.txt 64
-NOOP
-NOOP
-NOOP
-NOOP
-NOOP
-NOOP
-INIT_PROC scripts/proceso_largo.txt 64
+INIT_PROC scripts/proceso_corto.txt 28
 NOOP
 NOOP
 NOOP
@@ -23,7 +11,6 @@ NOOP
 NOOP
 NOOP
 NOOP
-INIT_PROC scripts/proceso_largo.txt 64
 NOOP
 NOOP
 NOOP
@@ -31,7 +18,6 @@ NOOP
 NOOP
 NOOP
 NOOP
-INIT_PROC scripts/proceso_largo.txt 64
 NOOP
 NOOP
 NOOP
@@ -39,15 +25,9 @@ NOOP
 NOOP
 NOOP
 NOOP
-INIT_PROC scripts/proceso_largo.txt 64
 NOOP
 NOOP
 NOOP
-NOOP
-NOOP
-NOOP
-NOOP
-INIT_PROC scripts/proceso_largo.txt 64
 NOOP
 NOOP
 NOOP
