@@ -133,11 +133,12 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 
 	case "IO":
 		nuevaIO := globals.DispositivoIO{
-			IP:     datos.IP,
-			Puerto: datos.Puerto,
-			Nombre: datos.NombreDispositivo,
+			IP:       datos.IP,
+			Puerto:   datos.Puerto,
+			Nombre:   datos.NombreDispositivo,
+			Semaforo: make(chan struct{}, 1),
 		}
-
+		nuevaIO.Semaforo <- struct{}{}
 		globals.IOSRegistrados = append(globals.IOSRegistrados, nuevaIO)
 		fmt.Println("Los globals registrados son:", globals.IOSRegistrados)
 
@@ -227,7 +228,7 @@ var ColaSuspBlocked []*PCB
 var ColaSuspReady []*PCB
 
 var muColaReady sync.Mutex
-var muColas sync.Mutex
+//var muColas sync.Mutex
 var muProcesosEnEjecucion sync.Mutex
 var muColaNew sync.Mutex
 var muColaBlocked sync.Mutex
@@ -335,6 +336,11 @@ func planificarLargoFIFO() {
 		return
 	}
 	muColaNew.Lock()
+	if len(ColaNew) == 0 {
+		muColaNew.Unlock()
+		fmt.Println("No hay procesos en NEW")
+		return
+	}
 	proceso := ColaNew[0]
 	ColaNew = ColaNew[1:]
 	muColaNew.Unlock()
@@ -912,18 +918,17 @@ func DispositivoConectado(dispositivo string) bool {
 	return false
 }
 
-func DatosDispositivoLibre(dispositivo string) (string, int) {
-	for _, disp := range globals.IOSRegistrados {
-		if disp.Nombre == dispositivo && !disp.Ocupado {
-			return disp.IP, disp.Puerto
+func DatosDispositivoLibre(dispositivo string) *globals.DispositivoIO {
+	for i := range globals.IOSRegistrados {
+		d := &globals.IOSRegistrados[i]
+		if d.Nombre != dispositivo {
+			continue
 		}
+		// Intentar reservar el semáforo
+		<-d.Semaforo
+		return d
 	}
-	for _, disp := range globals.IOSRegistrados {
-		if disp.Nombre == dispositivo {
-			return disp.IP, disp.Puerto
-		}
-	}
-	return "", 0
+	return nil
 }
 
 // Para quitar de los dispositivos libres cuando se desconecta el IO
@@ -937,7 +942,7 @@ func QuitarDispositivo(s []globals.DispositivoIO, nombre string, ip string, puer
 	}
 	return s
 }
-
+/*
 func OcuparIO(nombre string, ip string, puerto int) {
 	for i, disp := range globals.IOSRegistrados {
 		if disp.Nombre == nombre && disp.IP == ip && disp.Puerto == puerto {
@@ -953,7 +958,7 @@ func LiberarIO(nombre string, ip string, puerto int) {
 		}
 	}
 }
-
+*/
 /*
 	func CambiarOcupadoIO(nombre string, ip string, puerto int) {
 		for i, disp := range globals.IOSRegistrados {
@@ -963,7 +968,7 @@ func LiberarIO(nombre string, ip string, puerto int) {
 		}
 	}
 */
-func EnviarIO(dispositivo string, pid int, tiempo int) {
+func EnviarIO(dispositivo string, pid int, tiempo int, disp *globals.DispositivoIO) {
 	pedido := struct {
 		PID         int    `json:"pid"`
 		Dispositivo string `json:"dispositivo"`
@@ -973,13 +978,15 @@ func EnviarIO(dispositivo string, pid int, tiempo int) {
 		Dispositivo: dispositivo,
 		Tiempo:      tiempo,
 	}
+	/*
 	ipIOObjetivo, puertoIOObjetivo := DatosDispositivoLibre(dispositivo)
 	OcuparIO(dispositivo, ipIOObjetivo, puertoIOObjetivo)
+ 	*/
 	//Agregar el err
 	jsonData, _ := json.Marshal(pedido)
 	//url := fmt.Sprintf("http://%s:%d/io", ip, puerto)
 	//dispositivosDisponibles
-	url := fmt.Sprintf("http://%s:%d/io", ipIOObjetivo, puertoIOObjetivo)
+	url := fmt.Sprintf("http://%s:%d/io", disp.IP, disp.Puerto)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		log.Println("Error al enviar IO:", err)
@@ -1069,7 +1076,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 
 	var data struct {
 		PID         int    `json:"pid"`
-		Dispositivo string `json:"dispositivo"`
+		Dispositivo string `json:"io"`
 		IP          string `json:"ip"`
 		Puerto      int    `json:"puerto"`
 	}
@@ -1078,7 +1085,17 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
 		return
 	}
-	LiberarIO(data.Dispositivo, data.IP, data.Puerto)
+
+	for i := range globals.IOSRegistrados {
+		d := &globals.IOSRegistrados[i]
+		fmt.Printf("Previo a liberar, nombre: %s, de IP: %s y de puerto %d.", data.Dispositivo, data.IP, data.Puerto)
+		fmt.Printf("Previo a liberar, nombre: %s, de IP: %s y de puerto %d.", d.Nombre, d.IP, d.Puerto)
+		if d.Nombre == data.Dispositivo && d.IP == data.IP && d.Puerto == data.Puerto {
+			fmt.Printf("Se liberó la IO de nombre: %s, de IP: %s y de puerto %d.", data.Dispositivo, d.IP, d.Puerto)
+			d.Semaforo <- struct{}{}
+			break
+		}
+	}
 	log.Printf(" Recibido FIN de IO para PID %d", data.PID)
 
 	// 1 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
@@ -1161,6 +1178,13 @@ func MuerteIO(w http.ResponseWriter, r *http.Request) {
 	}
 	//Prueba:
 	fmt.Printf("El nombre es %s, el ip es %s y el puerto es %d", data.Dispositivo, data.IP, data.Puerto)
+	for i := range globals.IOSRegistrados {
+		d := &globals.IOSRegistrados[i]
+		if d.Nombre == data.Dispositivo && d.IP == data.IP && d.Puerto == data.Puerto {
+			d.Semaforo <- struct{}{}
+			break
+		}
+	}
 	globals.IOSRegistrados = QuitarDispositivo(globals.IOSRegistrados, data.Dispositivo, data.IP, data.Puerto)
 	fmt.Println("Los globals registrados son:", globals.IOSRegistrados)
 	log.Printf(" Recibido Muerte de IO para %s, %s, %d.", data.Dispositivo, data.IP, data.Puerto)
@@ -1526,7 +1550,15 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		muColaBlocked.Unlock()
 		ColasBlockedPorDispositivo[datos.Dispositivo] = append(ColasBlockedPorDispositivo[datos.Dispositivo], proceso)
 		// Enviar al módulo IO
-		go EnviarIO(datos.Dispositivo, datos.PID, datos.Tiempo)
+
+		disp := DatosDispositivoLibre(datos.Dispositivo)
+		if disp == nil {
+			log.Printf("❌No hay IO disponible de tipo %s", datos.Dispositivo)
+			return
+		}
+		// Usar disp.IP y disp.Puerto
+		// El semáforo ya está tomado
+		go EnviarIO(datos.Dispositivo, datos.PID, datos.Tiempo, disp)
 		// Loguear el motivo del bloqueo
 		log.Printf("Proceso PID %d bloqueado por IO %s", datos.PID, datos.Dispositivo)
 		LogBloqueoIO(proceso.PID, datos.Dispositivo)
