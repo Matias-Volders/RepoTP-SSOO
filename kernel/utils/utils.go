@@ -1610,32 +1610,34 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		EnviarInterrupcion(ip, puerto)
 		// Iniciar timer de suspensión
 		go iniciarTimerSuspension(proceso)
-		muProcesosEnEjecucion.Lock()
-		delete(ProcesosEnEjecucion, clave)
-		muProcesosEnEjecucion.Unlock()
-		CPUsDisponibles <- struct{}{}
-		select {
-		case globals.EstadoCPUs[clave] <- struct{}{}:
-			// ok
-		default:
-			log.Printf("⚠️ EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
-		}
 
 		/*
-			case "INTERRUPCION":
-				proceso.CambiarEstado("READY")
-				CanalReady <- struct{}{}
+			muProcesosEnEjecucion.Lock()
+			delete(ProcesosEnEjecucion, clave)
+			muProcesosEnEjecucion.Unlock()
+			CPUsDisponibles <- struct{}{}
+			select {
+			case globals.EstadoCPUs[clave] <- struct{}{}:
+				// ok
+			default:
+				log.Printf("⚠️ EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
+			}
 
-					case "NOOP", "NO_OP":
-						// Acá actualizamos el PC recibido
+			/*
+				case "INTERRUPCION":
+					proceso.CambiarEstado("READY")
+					CanalReady <- struct{}{}
 
-						if globals.ConfigGlobal.SchedulerAlgorithm == "FIFO" {
-							proceso.PC = datos.PC
-							log.Printf("FIFO - PID %d avanzó NOOP con PC=%d", datos.PID, datos.PC)
-							CanalReady <- struct{}{}
-						} else {
-							log.Printf(" Ignorado NOOP recibido en modo %s (PID=%d)", globals.ConfigGlobal.SchedulerAlgorithm, datos.PID)
-						}
+						case "NOOP", "NO_OP":
+							// Acá actualizamos el PC recibido
+
+							if globals.ConfigGlobal.SchedulerAlgorithm == "FIFO" {
+								proceso.PC = datos.PC
+								log.Printf("FIFO - PID %d avanzó NOOP con PC=%d", datos.PID, datos.PC)
+								CanalReady <- struct{}{}
+							} else {
+								log.Printf(" Ignorado NOOP recibido en modo %s (PID=%d)", globals.ConfigGlobal.SchedulerAlgorithm, datos.PID)
+							}
 		*/
 
 	case "DUMP_MEMORY":
