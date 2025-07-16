@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	//"sync"
 	//"time"
 	"github.com/sisoputnfrba/tp-golang/cpu/globals"
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
@@ -130,6 +131,9 @@ func CheckInterrupt(pid int, kernelURL string) (bool, error) {
 }
 
 /*
+var procesosInterrumpidos = make(map[int]bool)
+var muInterrupciones sync.Mutex
+
 func CheckInterrupt(pid int, kernelURL string) (bool, error) {
 	muInterrupciones.Lock()
 	defer muInterrupciones.Unlock()
