@@ -23,9 +23,9 @@ type PeticionIO struct {
 }
 
 var (
-	colaIO      []PeticionIO
-	procesando  bool
-	tickIO      = time.NewTicker(10 * time.Millisecond)
+	colaIO []PeticionIO
+	//procesando  bool
+	//tickIO      = time.NewTicker(10 * time.Millisecond)
 	esperandoIO = make(chan struct{}, 1)
 )
 
@@ -135,7 +135,6 @@ func iniciarProcesamientoIO() {
 		}
 	}()
 }
-
 
 func notificarFinIO(pid int) {
 	body := map[string]int{"pid": pid}

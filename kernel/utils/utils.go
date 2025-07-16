@@ -228,7 +228,8 @@ var ColaSuspBlocked []*PCB
 var ColaSuspReady []*PCB
 
 var muColaReady sync.Mutex
-//var muColas sync.Mutex
+
+// var muColas sync.Mutex
 var muProcesosEnEjecucion sync.Mutex
 var muColaNew sync.Mutex
 var muColaBlocked sync.Mutex
@@ -942,6 +943,7 @@ func QuitarDispositivo(s []globals.DispositivoIO, nombre string, ip string, puer
 	}
 	return s
 }
+
 /*
 func OcuparIO(nombre string, ip string, puerto int) {
 	for i, disp := range globals.IOSRegistrados {
@@ -979,9 +981,9 @@ func EnviarIO(dispositivo string, pid int, tiempo int, disp *globals.Dispositivo
 		Tiempo:      tiempo,
 	}
 	/*
-	ipIOObjetivo, puertoIOObjetivo := DatosDispositivoLibre(dispositivo)
-	OcuparIO(dispositivo, ipIOObjetivo, puertoIOObjetivo)
- 	*/
+		ipIOObjetivo, puertoIOObjetivo := DatosDispositivoLibre(dispositivo)
+		OcuparIO(dispositivo, ipIOObjetivo, puertoIOObjetivo)
+	*/
 	//Agregar el err
 	jsonData, _ := json.Marshal(pedido)
 	//url := fmt.Sprintf("http://%s:%d/io", ip, puerto)
@@ -1423,23 +1425,23 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	proceso := ProcesosEnEjecucion[clave]
 
 	if (globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT") &&
-	(datos.Motivo == "NOOP" || datos.Motivo == "INTERRUPCION") &&
-	datos.Duracion > 0 {
-	manejarDevolucionDeCPU(proceso, datos.Duracion)
+		(datos.Motivo == "NOOP" || datos.Motivo == "INTERRUPCION") &&
+		datos.Duracion > 0 {
+		manejarDevolucionDeCPU(proceso, datos.Duracion)
 	}
 	/*
-	if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
-		if datos.Duracion > 0 {
-			manejarDevolucionDeCPU(proceso, datos.Duracion)
+		if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
+			if datos.Duracion > 0 {
+				manejarDevolucionDeCPU(proceso, datos.Duracion)
+			}
 		}
-	}
 
-	/*if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
-	if datos.Duracion > 0 {
-		if datos.Motivo == "NO_OP" || datos.Motivo == "NOOP" || datos.Motivo == "EXIT" || datos.Motivo == "IO" || datos.Motivo == "INTERRUPCION" {
-			manejarDevolucionDeCPU(proceso, datos.Duracion)
-		}
-	}*/
+		/*if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
+		if datos.Duracion > 0 {
+			if datos.Motivo == "NO_OP" || datos.Motivo == "NOOP" || datos.Motivo == "EXIT" || datos.Motivo == "IO" || datos.Motivo == "INTERRUPCION" {
+				manejarDevolucionDeCPU(proceso, datos.Duracion)
+			}
+		}*/
 	switch datos.Motivo {
 	case "INTERRUPCION":
 		reencolarSiCorresponde(proceso)
