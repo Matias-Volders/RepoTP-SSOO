@@ -35,10 +35,10 @@ var IOSRegistrados = make(map[string]DispositivoIO)
 	}
 */
 type DispositivoIO struct {
-	IP      string
-	Puerto  int
-	Nombre  string
-	Ocupado bool //CAMBIAR POR SEMAFORO
+	IP       string
+	Puerto   int
+	Nombre   string
+	Semaforo chan struct{}
 }
 
 var IOSRegistrados = []DispositivoIO{}
