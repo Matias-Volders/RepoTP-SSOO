@@ -1573,6 +1573,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			CPUsDisponibles <- struct{}{}
 			return
 		}
+		LogSyscall(proceso.PID, "IO")
 		// Cambiar a estado BLOQUEADO
 		proceso.PC = datos.PC
 		muCambiarEstado.Lock()
