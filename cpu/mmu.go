@@ -44,7 +44,6 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 		logger.Logger.Info(fmt.Sprintf("PID: %d - TLB HIT - Pagina: %d", pid, pagina))
 		logger.Logger.Debug(fmt.Sprintf("Marco obtenido desde TLB: %d", marco))
 	} else {
-		logger.Logger.Info(fmt.Sprintf("PID: %d - TLB MISS - Pagina: %d", pid, pagina))
 
 		var err error
 		marco, err = ConsultarMemoria(pid, pagina)

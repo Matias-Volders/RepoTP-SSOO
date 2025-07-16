@@ -8,7 +8,7 @@ type Config struct {
 	IPMemoria      string `json:"ip_memoria"`
 	PuertoMemoria  int    `json:"puerto_memoria"`
 	EntradasTLB    int    `json:"entradas_tlb"`
-	ReemplazoTLB   string `json:"tlb_replacement"`
+	ReemplazoTLB   string `json:"ReemplazoTLB"`
 	CacheEntradas  int    `json:"cache_entradas"`
 	CacheReemplazo string `json:"cache_reemplazo"`
 	CacheDelay     int    `json:"cache_delay"`

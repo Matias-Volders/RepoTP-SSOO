@@ -5,11 +5,11 @@
     "puerto_cpu": 8041,
     "ip_memoria": "127.0.0.1",
     "puerto_memoria": 8002,
-    "entradas_tlb": 2,
+    "entradas_tlb": 4,
     "ReemplazoTLB": "LRU",
-    "cache_entradas": 2,
-    "cache_reemplazo": "CLOCK-M",
-    "cache_delay": 10,
+    "cache_entradas": 0,
+    "cache_reemplazo": "CLOCK",
+    "cache_delay": 250,
     "page_size": 32,
     "log_level": "DEBUG"
 }
