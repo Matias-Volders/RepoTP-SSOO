@@ -31,38 +31,56 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	}
 
 	// 1. Buscar en la caché de páginas
-	if entrada, ok := utils.CacheGlobal.Buscar(pid, pagina); ok {
-		logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Hit - Pagina: %d", pid, pagina))
-		direccionFisica := entrada.Marco*globals.ConfigCPU.PageSize + desplazamiento
-		logger.Debugf("PID: %d - Dirección física (por caché): %d", pid, direccionFisica)
-		return direccionFisica, nil
+	if globals.ConfigCPU.CacheEntradas > 0 {
+		if entrada, ok := utils.CacheGlobal.Buscar(pid, pagina); ok {
+			logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Hit - Pagina: %d", pid, pagina))
+			direccionFisica := entrada.Marco*globals.ConfigCPU.PageSize + desplazamiento
+			logger.Debugf("PID: %d - Dirección física (por caché): %d", pid, direccionFisica)
+			return direccionFisica, nil
+		} else {
+			logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Miss - Pagina: %d", pid, pagina))
+		}
 	}
-	logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Miss - Pagina: %d", pid, pagina))
-	// 2. Buscar en la TLB
-	marco, encontrado := utils.TLBGlobal.Buscar(pid, pagina)
-	if encontrado {
-		logger.Logger.Info(fmt.Sprintf("PID: %d - TLB HIT - Pagina: %d", pid, pagina))
-		logger.Logger.Debug(fmt.Sprintf("Marco obtenido desde TLB: %d", marco))
-	} else {
+	// 2. Buscar en la TLB (si está habilitada)
+	var marco int
+	var err error
+	if globals.ConfigCPU.EntradasTLB > 0 {
+		marcoTLB, encontrado := utils.TLBGlobal.Buscar(pid, pagina)
+		if encontrado {
+			logger.Logger.Info(fmt.Sprintf("PID: %d - TLB HIT - Pagina: %d", pid, pagina))
+			logger.Logger.Debug(fmt.Sprintf("Marco obtenido desde TLB: %d", marcoTLB))
+			marco = marcoTLB
+		} else {
+			logger.Logger.Info(fmt.Sprintf("PID: %d - TLB MISS - Pagina: %d", pid, pagina))
+			marco, err = ConsultarMemoria(pid, pagina)
+			if err != nil {
+				logger.Logger.Error("Error al consultar memoria", "PID", pid, "Página", pagina, "error", err)
+				return 0, fmt.Errorf("error al consultar memoria: %w", err)
+			}
+			logger.Logger.Info(fmt.Sprintf("PID: %d - OBTENER MARCO - Pagina: %d - Marco: %d", pid, pagina, marco))
 
-		var err error
+			utils.TLBGlobal.Agregar(pid, pagina, marco)
+			logger.Logger.Info(fmt.Sprintf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco))
+		}
+	} else {
+		// TLB deshabilitada: ir directo a Memoria
 		marco, err = ConsultarMemoria(pid, pagina)
 		if err != nil {
 			logger.Logger.Error("Error al consultar memoria", "PID", pid, "Página", pagina, "error", err)
 			return 0, fmt.Errorf("error al consultar memoria: %w", err)
 		}
-		logger.Logger.Info(fmt.Sprintf("PID: %d - OBTENER MARCO - Pagina: %d - Marco: %d", pid, pagina, marco))
-
-		utils.TLBGlobal.Agregar(pid, pagina, marco)
+		logger.Logger.Info(fmt.Sprintf("PID: %d - OBTENER MARCO - Pagina: %d - Marco: %d (TLB deshabilitada)", pid, pagina, marco))
 	}
 
 	// 3. Simular carga de contenido para agregar a la caché
-	contenidoSimulado := make([]byte, globals.ConfigCPU.PageSize)
-	victima, reemplazo := utils.CacheGlobal.Agregar(pid, pagina, marco, contenidoSimulado)
-	if reemplazo && victima.Modificada {
-		logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco))
+	if globals.ConfigCPU.CacheEntradas > 0 {
+		contenidoSimulado := make([]byte, globals.ConfigCPU.PageSize)
+		victima, reemplazo := utils.CacheGlobal.Agregar(pid, pagina, marco, contenidoSimulado)
+		if reemplazo && victima.Modificada {
+			logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco))
+		}
+		logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
 	}
-	logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
 
 	// 4. Dirección física final
 	direccionFisica := marco*globals.ConfigCPU.PageSize + desplazamiento

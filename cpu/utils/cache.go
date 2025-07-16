@@ -49,11 +49,13 @@ func NuevaCachePaginas(tamanio int, algoritmo string) *CachePaginas {
 func (cache *CachePaginas) Buscar(pid, pagina int) (*EntradaCache, bool) {
 	cache.mutex.Lock()
 	defer cache.mutex.Unlock()
-
+	if cache.Tamanio == 0 {
+		return nil, false // caché deshabilitada
+	}
 	for _, e := range cache.Entradas {
 		if e.PID == pid && e.NumeroPagina == pagina {
 			e.Usada = true
-			logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Hit - Pagina: %d", pid, pagina))
+
 			return e, true
 		}
 	}
@@ -84,12 +86,12 @@ func (cache *CachePaginas) Agregar(pid, pagina, marco int, contenido []byte) (*E
 
 	if len(cache.Entradas) < cache.Tamanio {
 		cache.Entradas = append(cache.Entradas, nueva)
-		logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
+
 		return nil, false
 	}
 
 	victima := cache.reemplazarEntrada(nueva)
-	logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
+
 	return victima, true
 }
 
