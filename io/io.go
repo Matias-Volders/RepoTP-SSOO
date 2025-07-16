@@ -79,6 +79,7 @@ func manejarOperacionIO(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 */
+/*
 func iniciarProcesamientoIO() {
 	var tiempoRestante int
 	var pidActual int
@@ -109,6 +110,32 @@ func iniciarProcesamientoIO() {
 		}
 	}()
 }
+*/
+func iniciarProcesamientoIO() {
+	go func() {
+		for {
+			if len(colaIO) == 0 {
+				// Espera activa con pequeño delay para no clavar CPU
+				time.Sleep(10 * time.Millisecond)
+				continue
+			}
+
+			actual := colaIO[0]
+			colaIO = colaIO[1:]
+
+			log.Printf("⏳ ## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo)
+			utils.Logger.Info(fmt.Sprintf("## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo))
+
+			// Simulamos el IO bloqueante con Sleep
+			time.Sleep(time.Duration(actual.Tiempo) * time.Millisecond)
+
+			log.Printf("✅ ## PID: %d - Fin de IO", actual.PID)
+			utils.Logger.Info(fmt.Sprintf("## PID: %d - Fin de IO", actual.PID))
+			utils.NotificarFinIO(actual.PID, globals.NombreDispositivo, globals.ConfigGlobal.IpIO, globals.ConfigGlobal.PuertoIO)
+		}
+	}()
+}
+
 
 func notificarFinIO(pid int) {
 	body := map[string]int{"pid": pid}

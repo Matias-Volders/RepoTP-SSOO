@@ -128,3 +128,17 @@ func CheckInterrupt(pid int, kernelURL string) (bool, error) {
 
 	return respuesta.Interrumpir, nil
 }
+
+/*
+func CheckInterrupt(pid int, kernelURL string) (bool, error) {
+	muInterrupciones.Lock()
+	defer muInterrupciones.Unlock()
+
+	if procesosInterrumpidos[pid] || procesosInterrumpidos[-1] {
+		delete(procesosInterrumpidos, pid)
+		delete(procesosInterrumpidos, -1)
+		return true, nil
+	}
+	return false, nil
+}
+*/

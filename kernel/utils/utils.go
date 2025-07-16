@@ -48,9 +48,13 @@ func CrearProcesoInicial(args []string) {
 
 	// 📌 Agregar a la Cola NEW
 	muColaNew.Lock()
+	estabaVacia := len(ColaNew) == 0
 	ColaNew = append(ColaNew, proceso)
 	muColaNew.Unlock()
-	CanalNew <- struct{}{}
+
+	if estabaVacia {
+		CanalNew <- struct{}{}
+	}
 
 	// 📌 Loguear creación
 	LogCreacionProceso(pid)
@@ -171,39 +175,6 @@ func IniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "Proceso creado y listo en READY")
 }
 
-// PARA PRUEBA---------------------------------------------------------------------
-func IniciarLoteHandler(w http.ResponseWriter, r *http.Request) {
-	var datos struct {
-		Procesos []struct {
-			Archivo string `json:"archivo"`
-			Tamanio int    `json:"tamanio"`
-		} `json:"procesos"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&datos); err != nil {
-		http.Error(w, "JSON inválido", http.StatusBadRequest)
-		return
-	}
-
-	for _, proc := range datos.Procesos {
-		pid := ObtenerSiguientePID()
-		pcb := CrearPCB(pid, "NEW")
-		muColaNew.Lock()
-		ColaNew = append(ColaNew, pcb)
-		muColaNew.Unlock()
-		LogSyscall(pcb.PID, "INIT_PROC")
-		LogCreacionProceso(pcb.PID)
-		CanalNew <- struct{}{}
-
-		EnviarProcesoAMemoria(pid, proc.Tamanio, proc.Archivo)
-	}
-
-	w.WriteHeader(http.StatusCreated)
-	fmt.Fprintln(w, "✔️ Procesos en lote inicializados")
-}
-
-//PARA PRUEBA---------------------------------------------------------------------
-
 func EnviarProcesoAMemoria(pid int, tamanio int, archivo string) {
 	// Crear la estructura esperada por Memoria
 	proceso := struct {
@@ -304,58 +275,6 @@ var NotificarPlanificacionLargoPlazo = make(chan struct{}, 1)
 
 //var mutexNew sync.Mutex
 
-/*
-	func PlanificadorLargoPlazo() {
-		for {
-			mutexNew.Lock()
-			switch globals.ConfigGlobal.ReadyIngressAlgorithm {
-			case "FIFO":
-				ejecutarFIFO()
-			/*case "PMCP":
-			ejecutarPMCP()
-			default:
-				log.Printf("Algoritmo de largo plazo inválido: %s", globals.ConfigGlobal.ReadyIngressAlgorithm)
-			}
-			mutexNew.Unlock()
-		}
-	}
-*/
-/*func PlanificadorLargoPlazo() {
-	for {
-		fmt.Printf("\n [LARGO PLAZO] Esperando señal en CanalNew\n")
-		<-CanalNew
-
-		// Chequear si hay algo en SUSP READY
-		if len(ColaSuspReady) > 0 {
-			fmt.Println("❌ No se puede admitir de NEW: hay procesos en SUSP READY")
-			// Debería esperar
-			continue
-		}
-
-		// Chequear memoria
-		if !HayMemoriaDisponible() {
-			fmt.Println("❌ No hay memoria suficiente para admitir NEW")
-			// Debería esperar
-			continue
-		}
-		proceso := ColaNew[0]
-		ColaNew = ColaNew[1:]
-		proceso.CambiarEstado("READY")
-		fmt.Printf("➡️ [LARGO PLAZO] Recibido PID=%d con Estado=%s\n", proceso.PID, proceso.EstadoActual)
-
-		if proceso.EstadoActual != "EXIT" {
-			ColaReady = append(ColaReady, proceso)
-			CanalReady <- struct{}{}
-			fmt.Printf("🚀 [LARGO PLAZO] Enviado PID=%d a ColaReady\n", proceso.PID)
-		} else {
-			fmt.Printf(" PlanificadorLargoPlazo: PID %d está en EXIT, no se encola a READY.\n", proceso.PID)
-		}
-
-		// Mostramos en consola que hicimos el movimiento
-		fmt.Printf("➡Planificador: Proceso PID %d movido de NEW a READY\n", proceso.PID)
-	}
-}
-*/
 func seleccionarPMCP(cola []*PCB) *PCB {
 	if len(cola) == 0 {
 		return nil
@@ -1479,6 +1398,12 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 	proceso := ProcesosEnEjecucion[clave]
 
+	if (globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT") &&
+	(datos.Motivo == "NOOP" || datos.Motivo == "INTERRUPCION") &&
+	datos.Duracion > 0 {
+	manejarDevolucionDeCPU(proceso, datos.Duracion)
+	}
+	/*
 	if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
 		if datos.Duracion > 0 {
 			manejarDevolucionDeCPU(proceso, datos.Duracion)
@@ -1668,8 +1593,12 @@ func estaEnEjecucion(pid int) bool {
 
 func reencolarSiCorresponde(p *PCB) {
 
-	if p.EstadoActual != "READY" || estaEnEjecucion(p.PID) {
-		log.Printf(" PID %d no está en READY o ya está ejecutando, no se reencola", p.PID)
+	if p.EstadoActual != "READY" {
+		log.Printf(" PID %d no está en READY, no se reencola", p.PID)
+		return
+	}
+	if estaEnEjecucion(p.PID) {
+		log.Printf(" PID %d está ejecutando, no se reencola", p.PID)
 		return
 	}
 	// 🔍 Verificamos si ya está en la ColaReady
@@ -1921,23 +1850,25 @@ func ManejarInitProc(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Tamaño inválido", http.StatusBadRequest)
 		return
 	}
+
 	// Crear el nuevo PCB
 	pcb := CrearPCBConDatos(ObtenerSiguientePID(), "NEW", archivo, tamanio)
+
 	// Logs obligatorios
 	LogSyscall(pcb.PID, "INIT_PROC")
+
+	// Encolar en NEW y verificar si estaba vacía antes
 	muColaNew.Lock()
-	//estabaVacia := len(ColaNew) == 0
+	estabaVacia := len(ColaNew) == 0
 	ColaNew = append(ColaNew, pcb)
 	muColaNew.Unlock()
-	go VerificarAdmisiones()
+
+	// Notificar al planificador solo si estaba vacía
+	if estabaVacia {
+		CanalNew <- struct{}{}
+	}
 
 	LogCreacionProceso(pcb.PID)
-
-	/*if estabaVacia {
-		CanalNew <- struct{}{}
-	}*/
-
-	//EnviarProcesoAMemoria(pcb.PID, tamanio, archivo)
 
 	w.WriteHeader(http.StatusOK)
 }
@@ -2008,8 +1939,8 @@ func iniciarTimerSuspension(p *PCB) {
 		fmt.Printf("--------------PRINT PRUEBA 1--------------")
 		select {
 		case <-timer.C:
-			//muColas.Lock()
-			//defer muColas.Unlock()
+			muColaBlocked.Lock()
+			defer muColaBlocked.Unlock()
 			fmt.Printf("--------------PRINT PRUEBA 2--------------")
 			// Timer terminó → suspender si sigue en BLOCKED
 			for i, pcb := range ColaBlocked {

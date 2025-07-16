@@ -1,7 +1,54 @@
-WRITE 0 AAA         
-WRITE 32 BBB        
-WRITE 64 CCC       
-WRITE 0 DDD         
-WRITE 32 EEE        
-WRITE 64 FFF        
+NOOP
+NOOP
+NOOP
+NOOP
+INIT_PROC scripts/proceso_corto.txt 64
+NOOP
+NOOP
+NOOP
+NOOP
+INIT_PROC scripts/proceso_medio.txt 64
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+INIT_PROC scripts/proceso_largo.txt 64
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+INIT_PROC scripts/proceso_largo.txt 64
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+INIT_PROC scripts/proceso_largo.txt 64
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+INIT_PROC scripts/proceso_largo.txt 64
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+NOOP
+INIT_PROC scripts/proceso_largo.txt 64
+NOOP
+NOOP
+NOOP
 EXIT

@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"strconv"
-
+	"sync"
 	"github.com/sisoputnfrba/tp-golang/cpu/globals"
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
 	"github.com/sisoputnfrba/tp-golang/cpu/utils"
@@ -122,7 +122,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 	memoriaURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 	kernelURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
 
-	start := time.Now()
+	//start := time.Now()
 	// 1. FETCH
 	for {
 		logger.Infof("## PID: %d - FETCH - Program Counter: %d", pcb.PID, pcb.PC)
@@ -136,7 +136,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 
 		if instrStr == "" {
 			logger.Infof("PID %d: Fin del pseudocódigo, enviando EXIT al Kernel", pcb.PID)
-			duracion := int(time.Since(start).Milliseconds())
+			duracion := 0
 			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil, duracion)
 			return
 		}
@@ -149,6 +149,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 		switch instr.Nombre {
 
 		case "NO_OP", "NOOP":
+			start := time.Now()
 			logger.Debugf("Ejecutando NO_OP")
 			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
 			if err != nil {
@@ -157,13 +158,14 @@ func ejecutarPCB(pcb *utils.PCB) {
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
+				
 				duracion := int(time.Since(start).Milliseconds())
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
 			}
 			pcb.PC++
 			duracion := int(time.Since(start).Milliseconds())
-			notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
+			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC, nil, duracion)
 
 		case "READ":
 			if len(instr.Operandos) < 2 {
@@ -260,7 +262,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-				duracion := int(time.Since(start).Milliseconds())
+				//duracion := int(time.Since(start).Milliseconds())
+				duracion := 0
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
 			}
@@ -282,7 +285,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-				duracion := int(time.Since(start).Milliseconds())
+			//	duracion := int(time.Since(start).Milliseconds())
+			duracion := 0
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
 			}
@@ -290,7 +294,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 
 		case "EXIT":
 			logger.Debugf("Ejecutando EXIT")
-			duracion := int(time.Since(start).Milliseconds())
+			//duracion := int(time.Since(start).Milliseconds())
+			duracion := 0
 			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil, duracion)
 			utils.TLBGlobal.LimpiarPorPID(pcb.PID)
 			utils.CacheGlobal.EliminarProceso(pcb.PID)
@@ -301,8 +306,9 @@ func ejecutarPCB(pcb *utils.PCB) {
 			err := syscallDUMP(pcb.PID, kernelURL)
 			if err != nil {
 				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
-				duracion := int(time.Since(start).Milliseconds())
-				notificarFinEjecucionConPC(pcb.PID, "DUMP", pcb.PC, nil, duracion)
+				//duracion := int(time.Since(start).Milliseconds())
+				duracion := 0
+				notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
 
 				return
 			}
@@ -323,7 +329,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 			logger.Debugf("Ejecutando I/O con dispositivo: %s", dispositivo)
 			logger.Debugf("Ejecutando I/O con tiempo: %d", tiempo)
 			pcb.PC++
-			duracion := int(time.Since(start).Milliseconds())
+			//duracion := int(time.Since(start).Milliseconds())
+			duracion := 0
 			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC, instr.Operandos, duracion)
 			return
 
@@ -351,6 +358,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 
 // Creo que nunca se llama a manejarInstruccion
 /*
+
+
 func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 	var pcb utils.PCB
 	if err := json.NewDecoder(r.Body).Decode(&pcb); err != nil {
@@ -379,6 +388,28 @@ func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "Instrucción procesada correctamente")
 }
 */
+
+var procesosInterrumpidos = make(map[int]bool)
+var muInterrupciones sync.Mutex
+
+
+func manejarInterrupcion(w http.ResponseWriter, r *http.Request) {
+	pidStr := r.URL.Query().Get("pid") // si querés mandar por query el PID
+	if pidStr != "" {
+		pid, _ := strconv.Atoi(pidStr)
+		muInterrupciones.Lock()
+		procesosInterrumpidos[pid] = true
+		muInterrupciones.Unlock()
+		log.Printf("⚡ CPU recibió interrupción para PID %d", pid)
+	} else {
+		// marca general (sin PID, sirve si ejecutás 1 proceso a la vez por CPU)
+		muInterrupciones.Lock()
+		procesosInterrumpidos[-1] = true
+		muInterrupciones.Unlock()
+		log.Printf("⚡ CPU recibió interrupción general")
+	}
+	w.WriteHeader(http.StatusOK)
+}
 
 func main() {
 
@@ -422,7 +453,7 @@ func main() {
 	http.HandleFunc("/handshake", manejarHandshake)
 	// http.HandleFunc("/instruccion", manejarInstruccion) //Creo que nunca se usa //Prueba
 	http.HandleFunc("/exec", manejarExec)
-
+	http.HandleFunc("/interrumpir", manejarInterrupcion)
 	fmt.Println("CPU escuchando en el puerto", globals.ConfigCPU.PuertoCPU, "...")
 	puertoAEscuchar := fmt.Sprintf(":%d", globals.ConfigCPU.PuertoCPU)
 	if err := http.ListenAndServe(puertoAEscuchar, nil); err != nil {

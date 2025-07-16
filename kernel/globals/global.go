@@ -38,7 +38,7 @@ type DispositivoIO struct {
 	IP      string
 	Puerto  int
 	Nombre  string
-	Ocupado bool
+	Ocupado bool //CAMBIAR POR SEMAFORO
 }
 
 var IOSRegistrados = []DispositivoIO{}
