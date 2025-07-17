@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"strconv"
-	"sync"
 
 	"github.com/sisoputnfrba/tp-golang/cpu/globals"
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
@@ -122,8 +121,7 @@ func manejarExec(w http.ResponseWriter, r *http.Request) {
 func ejecutarPCB(pcb *utils.PCB) {
 	memoriaURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 	kernelURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
-	
-	
+
 	start := time.Now()
 
 	// 1. FETCH
@@ -154,10 +152,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 
 		case "NO_OP", "NOOP":
 			logger.Debugf("Ejecutando NO_OP")
-			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
-			if err != nil {
-				logger.Logger.Error("Error al verificar interrupción", "error", err)
-			}
+			interrumpido := utils.CheckInterrupt(pcb.PID)
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
@@ -258,15 +253,11 @@ func ejecutarPCB(pcb *utils.PCB) {
 			pcb.PC++
 
 			// Check Interrupt
-			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
-			if err != nil {
-				logger.Logger.Error("Error al verificar interrupción", "error", err)
-			}
+			interrumpido := utils.CheckInterrupt(pcb.PID)
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-				//duracion := 0
-				duracion := 0
+				duracion := int(time.Since(start).Milliseconds())
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
 			}
@@ -281,15 +272,11 @@ func ejecutarPCB(pcb *utils.PCB) {
 			logger.Debugf("GOTO - Cambiando PC del PID %d a %d", pcb.PC, nuevoPC)
 
 			// Check Interrupt
-			interrumpido, err := utils.CheckInterrupt(pcb.PID, kernelURL)
-			if err != nil {
-				logger.Logger.Error("Error al verificar interrupción", "error", err)
-			}
+			interrumpido := utils.CheckInterrupt(pcb.PID)
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-				//	duracion := 0
-				duracion := 0
+				duracion := int(time.Since(start).Milliseconds())
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
 			}
@@ -358,60 +345,6 @@ func ejecutarPCB(pcb *utils.PCB) {
 	}
 }
 
-// Creo que nunca se llama a manejarInstruccion
-/*
-
-
-func manejarInstruccion(w http.ResponseWriter, r *http.Request) {
-	var pcb utils.PCB
-	if err := json.NewDecoder(r.Body).Decode(&pcb); err != nil {
-		http.Error(w, "JSON inválido", http.StatusBadRequest)
-		return
-	}
-
-	if r.Method != http.MethodPost {
-		http.Error(w, "Método no permitido", http.StatusMethodNotAllowed)
-		return
-	}
-
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		http.Error(w, "Error leyendo el cuerpo", http.StatusBadRequest)
-		return
-	}
-
-	linea := string(body)
-	logger.Logger.Info("Instrucción recibida", "linea", linea)
-
-	instr := utils.Decode(linea)
-	fmt.Println("ENTRO A MANEJAR INSTRUCCION") //Prueba
-	utils.Execute(instr, pcb.PID, pcb.IP, pcb.Puerto, pcb.PC)
-
-	fmt.Fprintln(w, "Instrucción procesada correctamente")
-}
-*/
-
-var procesosInterrumpidos = make(map[int]bool)
-var muInterrupciones sync.Mutex
-
-func manejarInterrupcion(w http.ResponseWriter, r *http.Request) {
-	pidStr := r.URL.Query().Get("pid") // si querés mandar por query el PID
-	if pidStr != "" {
-		pid, _ := strconv.Atoi(pidStr)
-		muInterrupciones.Lock()
-		procesosInterrumpidos[pid] = true
-		muInterrupciones.Unlock()
-		log.Printf("⚡ CPU recibió interrupción para PID %d", pid)
-	} else {
-		// marca general (sin PID, sirve si ejecutás 1 proceso a la vez por CPU)
-		muInterrupciones.Lock()
-		procesosInterrumpidos[-1] = true
-		muInterrupciones.Unlock()
-		log.Printf("⚡ CPU recibió interrupción general")
-	}
-	w.WriteHeader(http.StatusOK)
-}
-
 func main() {
 
 	//para q cargue su ip y puerto al kernel
@@ -454,7 +387,7 @@ func main() {
 	http.HandleFunc("/handshake", manejarHandshake)
 	// http.HandleFunc("/instruccion", manejarInstruccion) //Creo que nunca se usa //Prueba
 	http.HandleFunc("/exec", manejarExec)
-	http.HandleFunc("/interrumpir", manejarInterrupcion)
+	http.HandleFunc("/interrumpir", utils.ManejarInterrupcion)
 	fmt.Println("CPU escuchando en el puerto", globals.ConfigCPU.PuertoCPU, "...")
 	puertoAEscuchar := fmt.Sprintf(":%d", globals.ConfigCPU.PuertoCPU)
 	if err := http.ListenAndServe(puertoAEscuchar, nil); err != nil {

@@ -7,9 +7,10 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 
-	//"sync"
 	//"time"
 	"github.com/sisoputnfrba/tp-golang/cpu/globals"
 	"github.com/sisoputnfrba/tp-golang/cpu/logger"
@@ -111,6 +112,7 @@ func HacerHandshakeConKernel(modulo string, ip string, puerto int, idcpu string)
 	return nil
 }
 
+/*
 func CheckInterrupt(pid int, kernelURL string) (bool, error) {
 	url := fmt.Sprintf("%s/interrumpir?pid=%d", kernelURL, pid)
 	resp, err := http.Get(url)
@@ -129,20 +131,40 @@ func CheckInterrupt(pid int, kernelURL string) (bool, error) {
 
 	return respuesta.Interrumpir, nil
 }
+*/
 
-/*
 var procesosInterrumpidos = make(map[int]bool)
 var muInterrupciones sync.Mutex
 
-func CheckInterrupt(pid int, kernelURL string) (bool, error) {
+func ManejarInterrupcion(w http.ResponseWriter, r *http.Request) {
+	pidStr := r.URL.Query().Get("pid")
+	if pidStr == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
+	pid, err := strconv.Atoi(pidStr)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
+	muInterrupciones.Lock()
+	procesosInterrumpidos[pid] = true
+	muInterrupciones.Unlock()
+
+	log.Printf("⚡ Interrupción marcada para PID %d", pid)
+	w.WriteHeader(http.StatusOK)
+}
+
+func CheckInterrupt(pid int) bool {
 	muInterrupciones.Lock()
 	defer muInterrupciones.Unlock()
-
-	if procesosInterrumpidos[pid] || procesosInterrumpidos[-1] {
+	fmt.Println("CheckInterrupt para PID", pid)
+	fmt.Println("Estado de mapa:", procesosInterrumpidos)
+	if procesosInterrumpidos[pid] {
 		delete(procesosInterrumpidos, pid)
-		delete(procesosInterrumpidos, -1)
-		return true, nil
+		return true
 	}
-	return false, nil
+	return false
 }
-*/
