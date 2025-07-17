@@ -738,13 +738,11 @@ func planificarSRT() {
 	muColaReady.Unlock()
 	if mejorReady != nil {
 
-		fmt.Printf("--------------------------------------------------------------")
 		fmt.Printf("LEN(ProcesosEnEjecucion): %d\n", len(ProcesosEnEjecucion))
 		for k := range ProcesosEnEjecucion {
 			fmt.Println("Clave activa en ProcesosEnEjecucion:", k)
 		}
-		fmt.Printf("--------------------------------------------------------------")
-		for idCPU, enCPU := range ProcesosEnEjecucion { // MIRAR ERROR ACA
+		for idCPU, enCPU := range ProcesosEnEjecucion {
 			fmt.Printf("-------------------------ENTRE AL FOR----------------------------")
 			fmt.Printf("Comparando: Ready PID=%d (%.2f) vs CPU PID=%d (%.2f)\n",
 				mejorReady.PID, mejorReady.EstimadoRafaga,
@@ -1011,77 +1009,6 @@ func EnviarIO(dispositivo string, pid int, tiempo int, disp *globals.Dispositivo
 	log.Printf("Respuesta de IO: %s", string(body))
 }
 
-/*
-func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
-	muColas.Lock()
-	defer muColas.Unlock()
-
-	var data struct {
-		PID         int    `json:"pid"`
-		Dispositivo string `json:"dispositivo"`
-		IP          string `json:"ip"`
-		Puerto      int    `json:"puerto"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
-		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
-		return
-	}
-	CambiarOcupadoIO(data.Dispositivo, data.IP, data.Puerto)
-	log.Printf(" Recibido FIN de IO para PID %d", data.PID)
-
-	// 1. SUSP_BLOCKED → SUSP_READY
-	for i, p := range ColaSuspBlocked {
-		if p.PID == data.PID {
-			muColaSuspBlocked.Lock()
-			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
-			muColaSuspBlocked.Unlock()
-			p.CambiarEstado("SUSP_READY")
-			muColaSuspReady.Lock()
-			ColaSuspReady = append(ColaSuspReady, p)
-			muColaSuspReady.Unlock()
-			log.Printf(" PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
-
-			// Intentar traerlo a memoria
-			go VerificarAdmisiones()
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-	}
-
-	// 2. BLOCKED → READY
-	for i, p := range ColaBlocked {
-		if p.PID == data.PID {
-			muColaBlocked.Lock()
-			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
-			muColaBlocked.Unlock()
-
-			if p.EstadoActual == "EXIT" {
-				log.Printf(" Handler IO: PID %d ya está en EXIT, no se encola a READY.", p.PID)
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-
-			p.CambiarEstado("READY")
-			LogFinIO(p.PID)
-
-			if p.CancelarSuspension != nil {
-				close(p.CancelarSuspension)
-				p.CancelarSuspension = nil
-			}
-
-			//  Encolado y señal al planificador en un solo lugar
-			reencolarSiCorresponde(p)
-
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-	}
-
-	log.Printf("PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
-	w.WriteHeader(http.StatusNotFound)
-}*/
-
 func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 
 	//muColas.Lock()
@@ -1262,10 +1189,10 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		PID         int    `json:"pid"`
 		Motivo      string `json:"motivo"`
 		PC          int    `json:"pc"`
-		CPU         string `json:"cpu"` // ID
+		CPU         string `json:"cpu"`
 		Puerto      string `json:"puerto"`
-		Dispositivo string `json:"dispositivo"` // para IO
-		Tiempo      int    `json:"tiempo"`      // para IO
+		Dispositivo string `json:"dispositivo"`
+		Tiempo      int    `json:"tiempo"`
 		Duracion    int    `json:"duracion"`
 	}
 
@@ -1280,40 +1207,26 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 	proceso := ProcesosEnEjecucion[clave]
 
-	if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" {
-		if datos.Duracion > 0 {
-			if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" {
-				manejarDevolucionDeCPU(proceso, datos.Duracion)
-			}
-		}
-	}
 	if globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
+		if datos.Motivo == "NOOP" || datos.Motivo == "NO_OP" {
+			proceso.TiempoUsado = float64(datos.Duracion)
+			fmt.Println("el 1er estimado es", proceso.EstimadoRafaga)
+			estimadoRafaga := globals.ConfigGlobal.Alpha*proceso.TiempoUsado + (1-globals.ConfigGlobal.Alpha)*proceso.EstimadoRafaga
+			proceso.EstimadoRafaga = estimadoRafaga
+			fmt.Println("el tiempousado es ", proceso.TiempoUsado)
+			fmt.Println("el estimado es ", proceso.EstimadoRafaga)
+
+		}
+	}
+
+	if globals.ConfigGlobal.SchedulerAlgorithm == "SRT" || globals.ConfigGlobal.SchedulerAlgorithm == "SJF" {
 		if datos.Duracion > 0 {
-			if datos.Motivo == "IO" || datos.Motivo == "NOOP" || datos.Motivo == "NO_OP" || datos.Motivo == "DUMP_MEMORY" {
+			if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" || datos.Motivo == "INTERRUPCION" {
 				manejarDevolucionDeCPU(proceso, datos.Duracion)
 			}
 		}
 	}
-	/*
-		if (globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT") &&
-			(datos.Motivo == "NOOP" || datos.Motivo == "INTERRUPCION") &&
-			datos.Duracion > 0 {
-			manejarDevolucionDeCPU(proceso, datos.Duracion)
-		}
 
-		/*
-			if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
-				if datos.Duracion > 0 {
-					manejarDevolucionDeCPU(proceso, datos.Duracion)
-				}
-			}
-
-			/*if globals.ConfigGlobal.SchedulerAlgorithm == "SJF" || globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
-			if datos.Duracion > 0 {
-				if datos.Motivo == "NO_OP" || datos.Motivo == "NOOP" || datos.Motivo == "EXIT" || datos.Motivo == "IO" || datos.Motivo == "INTERRUPCION" {
-					manejarDevolucionDeCPU(proceso, datos.Duracion)
-				}
-			}*/
 	switch datos.Motivo {
 	case "INTERRUPCION":
 		log.Printf("🔁 Proceso PID %d fue interrumpido por desalojo. PC=%d", proceso.PID, datos.PC)
@@ -1812,6 +1725,8 @@ func manejarDevolucionDeCPU(proceso *PCB, tiempoReal int) {
 
 	log.Printf("Estimación actualizada - PID=%d: T_real=%dms, nueva estimación=%.2f (α=%.2f)",
 		proceso.PID, tiempoReal, nuevaEstimacion, alpha)
+
+	proceso.TiempoUsado = 0
 }
 
 // MANEJO DE INTERRUPCIONES
