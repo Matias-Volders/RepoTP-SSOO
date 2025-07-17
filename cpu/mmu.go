@@ -75,7 +75,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	// 3. Simular carga de contenido para agregar a la caché
 	if globals.ConfigCPU.CacheEntradas > 0 {
 		contenidoSimulado := make([]byte, globals.ConfigCPU.PageSize)
-		victima, reemplazo := utils.CacheGlobal.Agregar(pid, pagina, marco, contenidoSimulado)
+		victima, reemplazo := utils.CacheGlobal.Agregar(pid, pagina, marco, contenidoSimulado, false)
 		if reemplazo && victima.Modificada {
 			logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco))
 		}

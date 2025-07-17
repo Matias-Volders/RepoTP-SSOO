@@ -67,7 +67,7 @@ func (cache *CachePaginas) Buscar(pid, pagina int) (*EntradaCache, bool) {
 // Si está llena, llama a reemplazarEntrada.
 // Inserta una nueva página en la caché.
 // Si está llena, llama a reemplazarEntrada.
-func (cache *CachePaginas) Agregar(pid, pagina, marco int, contenido []byte) (*EntradaCache, bool) {
+func (cache *CachePaginas) Agregar(pid, pagina, marco int, contenido []byte, esWrite bool) (*EntradaCache, bool) {
 	cache.mutex.Lock()
 	defer cache.mutex.Unlock()
 
@@ -80,7 +80,7 @@ func (cache *CachePaginas) Agregar(pid, pagina, marco int, contenido []byte) (*E
 		NumeroPagina: pagina,
 		Marco:        marco,
 		Contenido:    contenido,
-		Modificada:   false,
+		Modificada:   esWrite, // <<< ACA ES LA CLAVE
 		Usada:        true,
 	}
 
@@ -98,12 +98,10 @@ func (cache *CachePaginas) Agregar(pid, pagina, marco int, contenido []byte) (*E
 // reemplazarEntrada aplica CLOCK o CLOCK-M según cache.Reemplazo.
 func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache {
 	n := len(cache.Entradas)
-
-	for {
-		e := cache.Entradas[cache.indiceClock]
-
-		switch cache.Reemplazo {
-		case "CLOCK":
+	switch cache.Reemplazo {
+	case "CLOCK":
+		for {
+			e := cache.Entradas[cache.indiceClock]
 			if !e.Usada {
 				cache.writeBackSiNecesario(e)
 				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
@@ -113,8 +111,14 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache 
 				return victima
 			}
 			e.Usada = false
+			cache.avanzarClock(n)
+		}
 
-		case "CLOCK-M":
+	case "CLOCK-M":
+
+		// ---------- Paso 1: Buscar (0,0)
+		for i := 0; i < n; i++ {
+			e := cache.Entradas[cache.indiceClock]
 			if !e.Usada && !e.Modificada {
 				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK-M (0,0) - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
 				victima := e
@@ -122,6 +126,12 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache 
 				cache.avanzarClock(n)
 				return victima
 			}
+			cache.avanzarClock(n)
+		}
+
+		// ---------- Paso 2: Buscar (0,1), marcando uso=0
+		for i := 0; i < n; i++ {
+			e := cache.Entradas[cache.indiceClock]
 			if !e.Usada && e.Modificada {
 				cache.writeBackSiNecesario(e)
 				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK-M (0,1) - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
@@ -130,11 +140,48 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache 
 				cache.avanzarClock(n)
 				return victima
 			}
-			e.Usada = false
+			e.Usada = false // le baja el bit de uso
+			cache.avanzarClock(n)
 		}
 
+		// ---------- Paso 3: Reintentar buscar (0,0)
+		for i := 0; i < n; i++ {
+			e := cache.Entradas[cache.indiceClock]
+			if !e.Usada && !e.Modificada {
+				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK-M (0,0) - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
+				victima := e
+				cache.Entradas[cache.indiceClock] = nueva
+				cache.avanzarClock(n)
+				return victima
+			}
+			cache.avanzarClock(n)
+		}
+
+		// ---------- Paso 4: Reintentar buscar (0,1)
+		for i := 0; i < n; i++ {
+			e := cache.Entradas[cache.indiceClock]
+			if !e.Usada && e.Modificada {
+				cache.writeBackSiNecesario(e)
+				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK-M (0,1) - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
+				victima := e
+				cache.Entradas[cache.indiceClock] = nueva
+				cache.avanzarClock(n)
+				return victima
+			}
+			cache.avanzarClock(n)
+		}
+
+		// Seguridad: si no encontró ninguna (no debería pasar), reemplaza en posición actual
+		logger.Logger.Warn("CLOCK-M: No se encontró víctima, forzando reemplazo")
+		victima := cache.Entradas[cache.indiceClock]
+		cache.writeBackSiNecesario(victima)
+		cache.Entradas[cache.indiceClock] = nueva
 		cache.avanzarClock(n)
+		return victima
 	}
+
+	// Seguridad final
+	panic("Algoritmo de reemplazo desconocido")
 }
 
 // avanzarClock mueve el puntero al siguiente índice, en forma circular.

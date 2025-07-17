@@ -178,6 +178,18 @@ func ejecutarPCB(pcb *utils.PCB) {
 				logger.Logger.Error("Error en traducción para READ", "error", err)
 				break
 			}
+			numPagina := direccionLogica / globals.ConfigCPU.PageSize
+			if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
+				entrada.Usada = true // ✅ CAMBIO: marcar bit de uso en READ
+			} else {
+				utils.CacheGlobal.Agregar(
+					pcb.PID,
+					numPagina,
+					direccionFisica/globals.ConfigCPU.PageSize,
+					nil,
+					false, // Es READ, no se marca como modificada
+				)
+			}
 
 			// DEBUG para ver si la llamada se está preparando bien
 			logger.Debugf("DEBUG - READ - Enviando a Memoria: PID=%d, Dirección=%d, Tamaño=%d", pcb.PID, direccionFisica, tamanio)
@@ -226,11 +238,19 @@ func ejecutarPCB(pcb *utils.PCB) {
 			offset := direccionLogica % globals.ConfigCPU.PageSize
 
 			if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
-				// Escribimos en la caché directamente
 				copy(entrada.Contenido[offset:], []byte(valor))
-				entrada.Modificada = true
+				entrada.Modificada = true // ✅ CAMBIO: marcar bit de modificado en WRITE
+				entrada.Usada = true      // ✅ CAMBIO: marcar bit de uso en WRITE
 				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: ESCRIBIR (cache) - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
 			} else {
+				utils.CacheGlobal.Agregar(
+					pcb.PID,
+					numPagina,
+					direccionFisica/globals.ConfigCPU.PageSize,
+					nil,
+					true, // ✅ Es WRITE, así que marcamos como modificada
+				)
+
 				// Caché deshabilitada o fallo total → escribir en memoria
 				url := fmt.Sprintf("%s/escritura", memoriaURL)
 				cuerpo := map[string]interface{}{

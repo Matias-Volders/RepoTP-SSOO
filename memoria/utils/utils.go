@@ -136,7 +136,6 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("[INIT DEBUG] Recibido PID=%d, Tamaño=%d, Archivo=%s", req.PID, req.Tamano, req.Archivo)
 
-
 	// Verificar si el PID ya fue inicializado
 	if _, existe := PageTables[req.PID]; existe {
 		http.Error(w, fmt.Sprintf("PID %d ya existe", req.PID), http.StatusBadRequest)
