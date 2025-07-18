@@ -96,10 +96,13 @@ func NotificarFinIO(pid int, dispositivo string, ip string, puerto int) {
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
 		log.Printf("Error notificando al Kernel: %v", err)
-	} else {
-		defer resp.Body.Close()
-		log.Printf("📤 Notificación enviada al Kernel para PID %d (IO: %s)", pid, dispositivo)
+		return
 	}
+
+	defer resp.Body.Close()
+	//Este print puede llegar a aparecer luego de que "comience" otro pedido de IO, pero eso es porque lo hace apenas resive el post de /io_finalizado
+	log.Printf("📤 Notificación enviada al Kernel para PID %d (IO: %s)", pid, dispositivo)
+
 }
 
 func EsperarSenales(dispositivo string, ip string, puerto int) {

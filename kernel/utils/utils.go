@@ -229,6 +229,9 @@ var ColaSuspReady []*PCB
 
 var muColaReady sync.Mutex
 
+// Mutex para evitar choque entre que llegue la señal de IO y mandar a susp-blocked
+var muCambioIO sync.Mutex
+
 // var muColas sync.Mutex
 var muProcesosEnEjecucion sync.Mutex
 var muColaNew sync.Mutex
@@ -929,14 +932,33 @@ func DispositivoConectado(dispositivo string) bool {
 }
 
 func DatosDispositivoLibre(dispositivo string) *globals.DispositivoIO {
+	fmt.Println("Los IOs Registrados al momento de pedir son:", globals.IOSRegistrados) //Prueba
+	// Busca un IORegistrado del tipo de dispositivo deseado que esté libre
 	for i := range globals.IOSRegistrados {
 		d := &globals.IOSRegistrados[i]
 		if d.Nombre != dispositivo {
 			continue
 		}
 		// Intentar reservar el semáforo
-		<-d.Semaforo
-		return d
+		select {
+		case <-d.Semaforo:
+
+			return d
+
+		default:
+			continue
+		}
+
+	}
+
+	//Si no encontró uno libre, se queda esperando a uno con el mismo nombre
+	for i := range globals.IOSRegistrados {
+		punteroAIORegistrado := &globals.IOSRegistrados[i]
+		if punteroAIORegistrado.Nombre != dispositivo {
+			continue
+		}
+		<-punteroAIORegistrado.Semaforo
+		return punteroAIORegistrado
 	}
 	return nil
 }
@@ -1013,7 +1035,8 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 
 	//muColas.Lock()
 	//defer muColas.Unlock()
-
+	muCambioIO.Lock()
+	defer muCambioIO.Unlock()
 	var data struct {
 		PID         int    `json:"pid"`
 		Dispositivo string `json:"io"`
@@ -1764,8 +1787,9 @@ func iniciarTimerSuspension(p *PCB) {
 		fmt.Printf("--------------PRINT PRUEBA 1--------------")
 		select {
 		case <-timer.C:
-			muColaBlocked.Lock()
-			defer muColaBlocked.Unlock()
+			//muColaBlocked.Lock()
+			muCambioIO.Lock() //Prueba
+			//defer muColaBlocked.Unlock()
 			fmt.Printf("--------------PRINT PRUEBA 2--------------")
 			// Timer terminó → suspender si sigue en BLOCKED
 			for i, pcb := range ColaBlocked {
@@ -1798,9 +1822,13 @@ func iniciarTimerSuspension(p *PCB) {
 					go NotificarSuspensionAMemoria(pcb)
 					// Intentar admitir procesos
 					go VerificarAdmisiones()
+					muCambioIO.Unlock()
 					return
 				}
 			}
+			//También afuera del for por si al entrar ya no estaba bloqueado
+			muCambioIO.Unlock()
+			//muColaBlocked.Unlock()
 
 		case <-p.CancelarSuspension:
 			// El IO terminó antes → no suspender

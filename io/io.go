@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bytes"
+	//"bytes"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -54,6 +54,7 @@ func manejarOperacionIO(w http.ResponseWriter, r *http.Request) {
 	case esperandoIO <- struct{}{}:
 	default:
 	}
+	iniciarProcesamientoIO()
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -111,6 +112,8 @@ func iniciarProcesamientoIO() {
 	}()
 }
 */
+//Viejo
+/*
 func iniciarProcesamientoIO() {
 	go func() {
 		for {
@@ -135,20 +138,40 @@ func iniciarProcesamientoIO() {
 		}
 	}()
 }
+*/
+//Nuevo
+func iniciarProcesamientoIO() {
+	go func() {
 
-func notificarFinIO(pid int) {
-	body := map[string]int{"pid": pid}
-	jsonData, _ := json.Marshal(body)
-	url := fmt.Sprintf("http://%s:%d/io_finalizado", globals.ConfigGlobal.IPKernel, globals.ConfigGlobal.PuertoKernel)
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	if err != nil {
-		log.Printf("Error notificando al Kernel: %v", err)
-	} else {
-		defer resp.Body.Close()
-		log.Printf(" Notificación enviada al Kernel para PID %d", pid)
-	}
+		actual := colaIO[0]
+		colaIO = colaIO[1:]
+		log.Printf("⏳ ## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo)
+		utils.Logger.Info(fmt.Sprintf("## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo))
+
+		// Simulamos el IO bloqueante con Sleep
+		time.Sleep(time.Duration(actual.Tiempo) * time.Millisecond)
+
+		log.Printf("✅ ## PID: %d - Fin de IO", actual.PID)
+		utils.Logger.Info(fmt.Sprintf("## PID: %d - Fin de IO", actual.PID))
+		utils.NotificarFinIO(actual.PID, globals.NombreDispositivo, globals.ConfigGlobal.IpIO, globals.ConfigGlobal.PuertoIO)
+
+	}()
 }
 
+/*
+	func notificarFinIO(pid int) {
+		body := map[string]int{"pid": pid}
+		jsonData, _ := json.Marshal(body)
+		url := fmt.Sprintf("http://%s:%d/io_finalizado", globals.ConfigGlobal.IPKernel, globals.ConfigGlobal.PuertoKernel)
+		resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+		if err != nil {
+			log.Printf("Error notificando al Kernel: %v", err)
+		} else {
+			defer resp.Body.Close()
+			log.Printf(" Notificación enviada al Kernel para PID %d", pid)
+		}
+	}
+*/
 func manejarHandshake(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "Hola, soy el IO")
 }
@@ -177,7 +200,7 @@ func main() {
 	globals.ConfigGlobal.IpIO = ipcomostring
 	globals.ConfigGlobal.PuertoIO += instanciaIONum
 
-	go iniciarProcesamientoIO()
+	//go iniciarProcesamientoIO()
 
 	go func() {
 		err := utils.HacerHandshakeConKernel("IO", ipcomostring, globals.ConfigGlobal.PuertoIO, nombreIO) //Pruebo mandando ipcomostring
