@@ -500,6 +500,30 @@ func HandlerHayMemoria(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
 }
+func HandlerObtenerPaginaCompleta(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PID    int `json:"pid"`
+		Pagina int `json:"pagina"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Formato inválido", http.StatusBadRequest)
+		return
+	}
+
+	pageSize := config.PageSize
+	offset := req.Pagina * pageSize
+
+	if offset+pageSize > len(EspacioUsuario) {
+		http.Error(w, "Dirección fuera de rango", http.StatusBadRequest)
+		return
+	}
+
+	contenido := EspacioUsuario[offset : offset+pageSize]
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{
+		"contenido": string(contenido),
+	})
+}
 
 // =============================
 // FUNCIONES INTERNAS
@@ -657,11 +681,9 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 	entriesPerPage := config.EntriesPerPage
 	numLevels := config.NumberOfLevels
 
-	// Calcular número de página lógica
 	numPagina := direccionLogica / pageSize
 	desplazamiento := direccionLogica % pageSize
 
-	// Extraer índices por nivel
 	indices := make([]int, numLevels)
 	for i := 0; i < numLevels; i++ {
 		potencia := int(math.Pow(float64(entriesPerPage), float64(numLevels-i-1)))
@@ -673,9 +695,7 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 		return -1, fmt.Errorf("no hay tabla de páginas para PID %d", pid)
 	}
 
-	// Recorrer niveles de tablas
 	for i := 0; i < numLevels-1; i++ {
-		//No aclara la consigna donde sacar el retardo de acceso a tabla de paginas
 		time.Sleep(time.Duration(config.RetardoAccesoTP) * time.Millisecond)
 		metricasPorPID[pid].AccesosTP++
 
@@ -686,63 +706,52 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 		Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d", pid, i, indices[i]))
 		tabla = sub
 	}
+
 	time.Sleep(time.Duration(config.RetardoAccesoTP) * time.Millisecond)
 	metricasPorPID[pid].AccesosTP++
-	Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d",
-		pid, numLevels-1, indices[numLevels-1]))
+	Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d", pid, numLevels-1, indices[numLevels-1]))
 
 	if tabla.Entradas[indices[numLevels-1]] == nil {
 		tabla.Entradas[indices[numLevels-1]] = &EntradaPagina{}
 	}
-
 	entradaFinal := tabla.Entradas[indices[numLevels-1]]
+
+	// Si la página ya está en memoria, usamos el marco que tiene
+	if entradaFinal.Presente {
+		return entradaFinal.Frame*pageSize + desplazamiento, nil
+	}
+
+	// Buscar marco libre
 	frameLibre := buscarFrameLibre()
+
 	if frameLibre == -1 {
-		// No hay marcos libres → hacer SWAP OUT
+		// Hacer SWAP OUT
 		pidVictima, paginaVictima, entradaVictima := encontrarPaginaParaSwapping()
 		if entradaVictima == nil {
 			return -1, fmt.Errorf("no se encontró página para swap out")
 		}
 
-		marcoReemplazado := entradaVictima.Frame
+		frameLibre = entradaVictima.Frame
 
-		// Guardar contenido simulado
 		for i := 0; i < config.PageSize; i++ {
-			EspacioUsuario[marcoReemplazado*config.PageSize+i] = 0 // Simula escritura a disco
+			EspacioUsuario[frameLibre*config.PageSize+i] = 0
 		}
-
 		entradaVictima.Presente = false
-
 		metricasPorPID[pidVictima].SwapOut++
-		Logger.Info(fmt.Sprintf("## PID: %d - SWAP OUT - Página: %d - Marco: %d", pidVictima, paginaVictima, marcoReemplazado))
-
-		frameLibre = marcoReemplazado
-
+		Logger.Info(fmt.Sprintf("## PID: %d - SWAP OUT - Página: %d - Marco: %d", pidVictima, paginaVictima, frameLibre))
 	}
 
-	if entradaFinal == nil || !entradaFinal.Presente || entradaFinal.Frame == 0 {
-
-		// Simular SWAP IN
-		if frameLibre == -1 {
-			return -1, fmt.Errorf("no hay marcos libres")
-		}
-
-		// Cargar en memoria (simulado)
-		for i := 0; i < config.PageSize; i++ {
-			EspacioUsuario[frameLibre*config.PageSize+i] = 0 // Simula carga desde disco
-		}
-
-		entradaFinal.Presente = true
-		entradaFinal.Frame = frameLibre
-		tabla.Entradas[indices[numLevels-1]] = entradaFinal
-		metricasPorPID[pid].SwapIn++
-
-		Logger.Info(fmt.Sprintf("## PID: %d - SWAP IN - Página: %d - Marco: %d", pid, indices[numLevels-1], frameLibre))
+	// SWAP IN simulado (contenido nulo por ahora)
+	for i := 0; i < config.PageSize; i++ {
+		EspacioUsuario[frameLibre*config.PageSize+i] = 0
 	}
 
-	numeroMarco := entradaFinal.Frame
-	direccionFisica := numeroMarco*config.PageSize + desplazamiento
-	return direccionFisica, nil
+	entradaFinal.Frame = frameLibre
+	entradaFinal.Presente = true
+	metricasPorPID[pid].SwapIn++
+	Logger.Info(fmt.Sprintf("## PID: %d - SWAP IN - Página: %d - Marco: %d", pid, indices[numLevels-1], frameLibre))
+
+	return entradaFinal.Frame*pageSize + desplazamiento, nil
 }
 
 //SWAPPING

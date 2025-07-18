@@ -179,41 +179,58 @@ func ejecutarPCB(pcb *utils.PCB) {
 				break
 			}
 			numPagina := direccionLogica / globals.ConfigCPU.PageSize
+
 			if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
-				entrada.Usada = true // ✅ CAMBIO: marcar bit de uso en READ
+				entrada.Usada = true // ✅ marcar bit de uso en READ
+
+				// ✅ Leer desde el contenido real
+				offset := direccionLogica % globals.ConfigCPU.PageSize
+				fin := offset + tamanio
+				if fin > len(entrada.Contenido) {
+					fin = len(entrada.Contenido) // evitar panic por fuera de rango
+				}
+
+				valor := string(entrada.Contenido[offset:fin])
+				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER (cache) - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
+
 			} else {
+
+				// ⚠️ Cache Miss → traer contenido real desde Memoria
+				pagina := direccionFisica / globals.ConfigCPU.PageSize
+				urlPagina := fmt.Sprintf("%s/pagina_completa?pid=%d&pagina=%d", memoriaURL, pcb.PID, pagina)
+
+				resp, err := http.Get(urlPagina)
+				if err != nil {
+					logger.Logger.Error("Error al hacer GET /pagina_completa", "error", err)
+					break
+				}
+				defer resp.Body.Close()
+
+				var resultado struct {
+					Contenido string `json:"contenido"`
+				}
+				json.NewDecoder(resp.Body).Decode(&resultado)
+
+				// Guardar en caché
 				utils.CacheGlobal.Agregar(
 					pcb.PID,
-					numPagina,
-					direccionFisica/globals.ConfigCPU.PageSize,
-					nil,
-					false, // Es READ, no se marca como modificada
+					pagina,
+					pagina, // Marco = página (por ahora mantenelo así, se puede refinar)
+					[]byte(resultado.Contenido),
+					false,
 				)
-			}
 
-			// DEBUG para ver si la llamada se está preparando bien
-			logger.Debugf("DEBUG - READ - Enviando a Memoria: PID=%d, Dirección=%d, Tamaño=%d", pcb.PID, direccionFisica, tamanio)
+				// Leer desde la entrada que acabamos de agregar
+				offset := direccionLogica % globals.ConfigCPU.PageSize
+				fin := offset + tamanio
+				if fin > len(resultado.Contenido) {
+					fin = len(resultado.Contenido)
+				}
+				valor := resultado.Contenido[offset:fin]
 
-			url := fmt.Sprintf("%s/lectura", memoriaURL)
-			cuerpo := map[string]interface{}{
-				"pid":       pcb.PID,
-				"direccion": direccionFisica,
-				"tamanio":   tamanio,
-			}
-			jsonData, _ := json.Marshal(cuerpo)
-			resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-			if err != nil {
-				logger.Logger.Error("Error al hacer POST a Memoria en READ", "error", err)
-				break
-			}
-			defer resp.Body.Close()
+				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER (memoria) - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
 
-			var resultado struct {
-				Valor string `json:"valor"`
 			}
-			json.NewDecoder(resp.Body).Decode(&resultado)
-
-			logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, resultado.Valor))
 
 			pcb.PC++
 
@@ -238,36 +255,31 @@ func ejecutarPCB(pcb *utils.PCB) {
 			offset := direccionLogica % globals.ConfigCPU.PageSize
 
 			if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
+				// Cache hit
 				copy(entrada.Contenido[offset:], []byte(valor))
-				entrada.Modificada = true // ✅ CAMBIO: marcar bit de modificado en WRITE
-				entrada.Usada = true      // ✅ CAMBIO: marcar bit de uso en WRITE
-				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: ESCRIBIR (cache) - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
+				entrada.Modificada = true
+				entrada.Usada = true
+				logger.Logger.Info(fmt.Sprintf(
+					"PID: %d - Acción: ESCRIBIR (cache) - Dirección Física: %d - Valor: %s",
+					pcb.PID, direccionFisica, valor,
+				))
 			} else {
+				// Cache miss → agregar entrada nueva con contenido vacío
+				nuevaEntrada := make([]byte, globals.ConfigCPU.PageSize)
+				copy(nuevaEntrada[offset:], []byte(valor))
+
 				utils.CacheGlobal.Agregar(
 					pcb.PID,
 					numPagina,
 					direccionFisica/globals.ConfigCPU.PageSize,
-					nil,
-					true, // ✅ Es WRITE, así que marcamos como modificada
+					nuevaEntrada,
+					true, // Es un WRITE, así que se marca como modificada
 				)
 
-				// Caché deshabilitada o fallo total → escribir en memoria
-				url := fmt.Sprintf("%s/escritura", memoriaURL)
-				cuerpo := map[string]interface{}{
-					"pid":       pcb.PID,
-					"direccion": direccionFisica,
-					"tamanio":   len(valor),
-					"contenido": valor,
-				}
-				jsonData, _ := json.Marshal(cuerpo)
-				resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-				if err != nil {
-					logger.Logger.Error("Error al hacer POST a Memoria en WRITE", "error", err)
-					break
-				}
-				defer resp.Body.Close()
-
-				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
+				logger.Logger.Info(fmt.Sprintf(
+					"PID: %d - Acción: ESCRIBIR (cache - nueva entrada) - Dirección Física: %d - Valor: %s",
+					pcb.PID, direccionFisica, valor,
+				))
 			}
 
 			pcb.PC++

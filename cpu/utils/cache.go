@@ -75,23 +75,29 @@ func (cache *CachePaginas) Agregar(pid, pagina, marco int, contenido []byte, esW
 		return nil, false // caché deshabilitada
 	}
 
+	// Crear contenido con tamaño de página siempre
+	realContenido := make([]byte, globals.ConfigCPU.PageSize)
+
+	// Si me pasaron contenido (por ejemplo desde Memoria), lo copio
+	if contenido != nil {
+		copy(realContenido, contenido)
+	}
+
 	nueva := &EntradaCache{
 		PID:          pid,
 		NumeroPagina: pagina,
 		Marco:        marco,
-		Contenido:    contenido,
-		Modificada:   esWrite, // <<< ACA ES LA CLAVE
+		Contenido:    realContenido,
+		Modificada:   esWrite,
 		Usada:        true,
 	}
 
 	if len(cache.Entradas) < cache.Tamanio {
 		cache.Entradas = append(cache.Entradas, nueva)
-
 		return nil, false
 	}
 
 	victima := cache.reemplazarEntrada(nueva)
-
 	return victima, true
 }
 
@@ -201,7 +207,7 @@ func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
 		}
 
 		jsonData, _ := json.Marshal(body)
-		url := fmt.Sprintf("http://%s:%d/escribir", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
+		url := fmt.Sprintf("http://%s:%d/escritura", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 
 		resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 		if err != nil {
@@ -209,6 +215,7 @@ func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
 			return
 		}
 		defer resp.Body.Close()
+		logger.Logger.Info(fmt.Sprintf("PID: %d - Escritura - Dir. Física: %d - Valor: %s", e.PID, direccionFisica, string(e.Contenido)))
 
 		//logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco))
 	}
