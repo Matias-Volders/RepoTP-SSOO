@@ -254,34 +254,42 @@ func ejecutarPCB(pcb *utils.PCB) {
 			numPagina := direccionLogica / globals.ConfigCPU.PageSize
 			offset := direccionLogica % globals.ConfigCPU.PageSize
 
-			if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
-				// Cache hit
-				copy(entrada.Contenido[offset:], []byte(valor))
-				entrada.Modificada = true
-				entrada.Usada = true
-				logger.Logger.Info(fmt.Sprintf(
-					"PID: %d - Acción: ESCRIBIR (cache) - Dirección Física: %d - Valor: %s",
-					pcb.PID, direccionFisica, valor,
-				))
+			if globals.ConfigCPU.CacheEntradas > 0 {
+				// Caché habilitada
+				if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
+					// Cache hit
+					copy(entrada.Contenido[offset:], []byte(valor))
+					entrada.Modificada = true
+					entrada.Usada = true
+					logger.Logger.Info(fmt.Sprintf(
+						"PID: %d - Acción: ESCRIBIR (cache) - Dirección Física: %d - Valor: %s",
+						pcb.PID, direccionFisica, valor,
+					))
+				} else {
+					// Cache miss → agregar entrada nueva con contenido vacío
+					nuevaEntrada := make([]byte, globals.ConfigCPU.PageSize)
+					copy(nuevaEntrada[offset:], []byte(valor))
+
+					utils.CacheGlobal.Agregar(
+						pcb.PID,
+						numPagina,
+						direccionFisica/globals.ConfigCPU.PageSize,
+						nuevaEntrada,
+						true, // Es un WRITE, así que se marca como modificada
+					)
+
+					logger.Logger.Info(fmt.Sprintf(
+						"PID: %d - Acción: ESCRIBIR (cache - nueva entrada) - Dirección Física: %d - Valor: %s",
+						pcb.PID, direccionFisica, valor,
+					))
+				}
 			} else {
-				// Cache miss → agregar entrada nueva con contenido vacío
-				nuevaEntrada := make([]byte, globals.ConfigCPU.PageSize)
-				copy(nuevaEntrada[offset:], []byte(valor))
-
-				utils.CacheGlobal.Agregar(
-					pcb.PID,
-					numPagina,
-					direccionFisica/globals.ConfigCPU.PageSize,
-					nuevaEntrada,
-					true, // Es un WRITE, así que se marca como modificada
-				)
-
+				// Caché deshabilitada → acceso directo
 				logger.Logger.Info(fmt.Sprintf(
-					"PID: %d - Acción: ESCRIBIR (cache - nueva entrada) - Dirección Física: %d - Valor: %s",
+					"PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %s",
 					pcb.PID, direccionFisica, valor,
 				))
 			}
-
 			pcb.PC++
 
 			// Check Interrupt
@@ -326,15 +334,17 @@ func ejecutarPCB(pcb *utils.PCB) {
 			logger.Logger.Info("Solicitó syscall: DUMP_MEMORY", "pid", pcb.PID)
 
 			err := syscallDUMP(pcb.PID, kernelURL)
+			duracion := int(time.Since(start).Milliseconds())
+
 			if err != nil {
 				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
-				//duracion := 0
-				duracion := int(time.Since(start).Milliseconds())
+				pcb.PC++ // ✅ aumentar PC incluso si falla (el proceso va a EXIT igual)
 				notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
-
 				return
 			}
 
+			pcb.PC++ // ✅ importante: sumarle uno si salió bien
+			notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
 			return
 
 		case "I/O", "IO":
