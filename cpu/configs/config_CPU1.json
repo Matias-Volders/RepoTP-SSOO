@@ -8,7 +8,7 @@
     "entradas_tlb": 0,
     "ReemplazoTLB": "FIFO",
     "cache_entradas": 0,
-    "cache_reemplazo": "CLOCK-M",
+    "cache_reemplazo": "CLOCK",
     "cache_delay": 250,
     "page_size": 32,
     "log_level": "DEBUG"

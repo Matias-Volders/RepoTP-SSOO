@@ -35,7 +35,6 @@ func main() {
 	http.HandleFunc("/init", utils.HandlerInit)
 	http.HandleFunc("/fetch", utils.HandlerFetch)
 	http.HandleFunc("/handshake", utils.HandlerHandshake)
-	http.HandleFunc("/hay_memoria", utils.HandlerHayMemoria)
 	http.HandleFunc("/puedo_almacenar", utils.HandlerPuedoAlmacenar)
 	http.HandleFunc("/lectura", utils.HandlerLectura)
 	http.HandleFunc("/escritura", utils.HandlerEscritura)
@@ -45,6 +44,7 @@ func main() {
 	http.HandleFunc("/DUMP_MEMORY", utils.HandlerDumpProceso)
 	http.HandleFunc("/traducir", utils.HandlerTraducir)
 	http.HandleFunc("/pagina_completa", utils.HandlerObtenerPaginaCompleta)
+	http.HandleFunc("/actualizar_pagina", utils.HandlerActualizarPaginaCompleta)
 
 	// Iniciar servidor HTTP
 	fmt.Println("Memoria escuchando en puerto 8002...")

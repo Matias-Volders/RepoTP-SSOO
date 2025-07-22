@@ -284,12 +284,41 @@ func ejecutarPCB(pcb *utils.PCB) {
 					))
 				}
 			} else {
-				// Caché deshabilitada → acceso directo
+				// Caché deshabilitada → acceso directo a Memoria
 				logger.Logger.Info(fmt.Sprintf(
 					"PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %s",
 					pcb.PID, direccionFisica, valor,
 				))
+
+				// Armar body JSON
+				body := map[string]interface{}{
+					"pid":       pcb.PID,
+					"direccion": direccionFisica,
+					"contenido": valor,
+					"tamanio":   len(valor), // muy importante
+				}
+
+				jsonData, err := json.Marshal(body)
+				if err != nil {
+					logger.Logger.Error("Error serializando body de escritura", "err", err)
+					return
+				}
+
+				url := fmt.Sprintf("http://%s:%d/escritura", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
+
+				resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+				if err != nil {
+					logger.Logger.Error("Error al hacer POST a /escribir", "err", err)
+					return
+				}
+				defer resp.Body.Close()
+
+				if resp.StatusCode != http.StatusOK {
+					logger.Logger.Error("Respuesta inválida de Memoria en escritura", "status", resp.StatusCode)
+					return
+				}
 			}
+
 			pcb.PC++
 
 			// Check Interrupt

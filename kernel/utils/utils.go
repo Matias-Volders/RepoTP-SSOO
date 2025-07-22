@@ -335,10 +335,6 @@ func planificarLargoFIFO() {
 		fmt.Println(" No se puede admitir de NEW: hay procesos en SUSP READY")
 		return
 	}
-	if !HayMemoriaDisponible() {
-		fmt.Println(" No hay memoria suficiente para admitir NEW")
-		return
-	}
 	muColaNew.Lock()
 	if len(ColaNew) == 0 {
 		muColaNew.Unlock()
@@ -348,6 +344,12 @@ func planificarLargoFIFO() {
 	proceso := ColaNew[0]
 	ColaNew = ColaNew[1:]
 	muColaNew.Unlock()
+	if !HayMemoriaDisponible(proceso.Tamanio) {
+
+		fmt.Println(" No hay memoria suficiente para admitir NEW")
+		return
+	}
+
 	if EnviarProcesoAMemoriaYConfirmar(proceso) {
 		muCambiarEstado.Lock()
 		proceso.CambiarEstado("READY")
@@ -374,15 +376,14 @@ func planificarLargoPMCP() {
 	}
 
 	for {
-		//  NUEVO: Consultar memoria antes de cada admisión
-		if !HayMemoriaDisponible() {
-			fmt.Println(" No hay más memoria disponible, deteniendo admisión PMCP")
-			break
-		}
-
 		menor := seleccionarPMCP(ColaNew)
 		if menor == nil {
 			fmt.Println(" No hay más procesos seleccionables en NEW")
+			break
+		}
+
+		if !HayMemoriaDisponible(menor.Tamanio) {
+			fmt.Println(" No hay más memoria disponible, deteniendo admisión PMCP")
 			break
 		}
 		muColaNew.Lock()
@@ -1878,7 +1879,7 @@ func VerificarAdmisiones() {
 	//defer muColas.Unlock()
 
 	// Primero SUSP.READY
-	for len(ColaSuspReady) > 0 && HayMemoriaDisponible() {
+	for len(ColaSuspReady) > 0 && HayMemoriaDisponible(ColaSuspReady[0].Tamanio) {
 		muColaSuspReady.Lock()
 		p := ColaSuspReady[0]
 		ColaSuspReady = ColaSuspReady[1:]
@@ -1898,7 +1899,7 @@ func VerificarAdmisiones() {
 
 	// Después NEW (si no hay SUSP.READY)
 	muColaNew.Lock()
-	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible() {
+	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible(ColaNew[0].Tamanio) {
 		defer muColaNew.Unlock()
 		//  En vez de llamar planificarLargoPMCP() directo,
 		// Mando señal para que PlanificadorLargoPlazo se encargue.
@@ -1912,30 +1913,28 @@ func VerificarAdmisiones() {
 	}
 }
 
-func HayMemoriaDisponible() bool {
-	// URL del endpoint de Memoria que responde si hay espacio
-	url := fmt.Sprintf("http://%s:%d/hay_memoria", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
+func HayMemoriaDisponible(tamanio int) bool {
+	url := fmt.Sprintf("http://%s:%d/puedo_almacenar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
-	// Realizar la solicitud GET
-	resp, err := http.Get(url)
+	payload := map[string]int{"tamanio": tamanio}
+	data, _ := json.Marshal(payload)
+
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(data))
 	if err != nil {
-		log.Printf(" Error al consultar disponibilidad de memoria: %v", err)
-		// Por precaución, asumimos que no hay memoria
+		log.Printf("❌ Error al consultar disponibilidad de memoria: %v", err)
 		return false
 	}
 	defer resp.Body.Close()
 
-	// Leer respuesta (esperamos un JSON con {"disponible": true/false})
 	var resultado struct {
 		Disponible bool `json:"disponible"`
 	}
-
 	if err := json.NewDecoder(resp.Body).Decode(&resultado); err != nil {
-		log.Printf(" Error al decodificar respuesta de Memoria: %v", err)
+		log.Printf("❌ Error al decodificar respuesta de Memoria: %v", err)
 		return false
 	}
 
-	log.Printf(" Memoria disponible: %v", resultado.Disponible)
+	log.Printf("✅ Memoria disponible para %d bytes: %v", tamanio, resultado.Disponible)
 	return resultado.Disponible
 }
 

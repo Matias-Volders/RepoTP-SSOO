@@ -13,6 +13,6 @@
     "swap_delay": 2500,
     "log_level": "DEBUG",
     "dump_path": "./dump/",
-    "retardo_acceso_tp": 15
+    "retardo_acceso_tp": 500
   }
   
