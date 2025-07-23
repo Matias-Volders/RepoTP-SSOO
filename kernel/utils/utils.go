@@ -232,7 +232,7 @@ var ColaSuspReady []*PCB   //LISTO
 var muColaReady sync.Mutex
 
 // Mutex para evitar choque entre que llegue la señal de IO y mandar a susp-blocked
-var muCambioIO sync.Mutex
+//var muCambioIO sync.Mutex
 
 // var muColas sync.Mutex
 var muProcesosEnEjecucion sync.Mutex
@@ -242,6 +242,7 @@ var muColaSuspBlocked sync.Mutex
 var muColaSuspReady sync.Mutex
 var muNuevaCola sync.Mutex
 var muCambiarEstado sync.Mutex
+var CanalPrueba = make(chan struct{}, 100)
 
 var muGlobalsIOSRegistrados sync.Mutex
 
@@ -281,7 +282,7 @@ func (pcb *PCB) CambiarEstado(nuevoEstado string) {
 // Planificador de Largo Plazo: mueve procesos de NEW a READY automáticamente
 // -----------------------------------------------------------------------------
 
-var NotificarPlanificacionLargoPlazo = make(chan struct{}, 1)
+//var NotificarPlanificacionLargoPlazo = make(chan struct{}, 1)
 
 //var mutexNew sync.Mutex
 
@@ -820,8 +821,8 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 
 	//muColas.Lock()
 	//defer muColas.Unlock()
-	muCambioIO.Lock()
-	defer muCambioIO.Unlock()
+	//muCambioIO.Lock()
+	//defer muCambioIO.Unlock()
 	var data struct {
 		PID         int    `json:"pid"`
 		Dispositivo string `json:"io"`
@@ -873,9 +874,10 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	muColaSuspBlocked.Unlock()
 	// 2 Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
+	muColaBlocked.Lock()
 	for i, p := range ColaBlocked {
 		if p.PID == data.PID {
-			muColaBlocked.Lock()
+
 			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
 			muColaBlocked.Unlock()
 			//  Check importante
@@ -910,7 +912,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
+	muColaBlocked.Unlock()
 	log.Printf("PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
 	w.WriteHeader(http.StatusNotFound)
 }
@@ -1586,7 +1588,7 @@ func iniciarTimerSuspension(p *PCB) {
 		select {
 		case <-timer.C:
 			muColaBlocked.Lock()
-			muCambioIO.Lock() //Prueba
+			//muCambioIO.Lock() //Prueba
 			fmt.Printf("--------------PRINT PRUEBA 2--------------")
 			// Timer terminó → suspender si sigue en BLOCKED
 			for i, pcb := range ColaBlocked {
@@ -1618,13 +1620,15 @@ func iniciarTimerSuspension(p *PCB) {
 					// Mover a swap
 					go NotificarSuspensionAMemoria(pcb)
 					// Intentar admitir procesos
-					go VerificarAdmisiones()
-					muCambioIO.Unlock()
+					<-CanalPrueba
+					//go VerificarAdmisiones()
+
+					//muCambioIO.Unlock()
 					return
 				}
 			}
 			//También afuera del for por si al entrar ya no estaba bloqueado
-			muCambioIO.Unlock()
+			//muCambioIO.Unlock()
 			muColaBlocked.Unlock()
 
 		case <-p.CancelarSuspension:
@@ -1636,9 +1640,78 @@ func iniciarTimerSuspension(p *PCB) {
 	}()
 }
 
+/*
+	func iniciarTimerSuspension(p *PCB) {
+		duracion := time.Duration(globals.ConfigGlobal.SuspensionTime) * time.Millisecond
+		timer := time.NewTimer(duracion)
+
+		// Protección: crear canal si no existe (mejor hacerlo dentro de mutex si hay concurrencia en PCB)
+		if p.CancelarSuspension == nil {
+			p.CancelarSuspension = make(chan struct{})
+		}
+		fmt.Printf("--------------PRINT PRUEBA 0--------------")
+
+		go func() {
+			fmt.Printf("--------------PRINT PRUEBA 1--------------")
+			select {
+			case <-timer.C:
+				fmt.Printf("--------------PRINT PRUEBA 2--------------")
+
+				muColaBlocked.Lock()
+				defer muColaBlocked.Unlock()
+
+				for i, pcb := range ColaBlocked {
+					if pcb.PID != p.PID {
+						continue
+					}
+
+					fmt.Println(" Encontré el PID en la cola")
+
+					if pcb.EstadoActual != "BLOCKED" {
+						fmt.Printf(" Pero el estado es: %s\n", pcb.EstadoActual)
+						log.Printf(" ⛔ Timer ignorado: PID %d ya no está en BLOCKED", pcb.PID)
+						return
+					}
+
+					// Sacar de BLOCKED
+					ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
+
+					// Cambiar a SUSP_BLOCKED
+					muCambiarEstado.Lock()
+					pcb.CambiarEstado("SUSP_BLOCKED")
+					muCambiarEstado.Unlock()
+
+					// Agregar a ColaSuspBlocked
+					muColaSuspBlocked.Lock()
+					ColaSuspBlocked = append(ColaSuspBlocked, pcb)
+					muColaSuspBlocked.Unlock()
+
+					log.Printf(" PID %d suspendido por timeout. Estado: SUSP.BLOCKED", pcb.PID)
+
+					// 🧠 Validación antes de notificar
+					if pcb.EstadoActual != "SUSP_BLOCKED" {
+						log.Printf(" ❌ Cancelado NotificarSuspensionAMemoria: Estado ya no es SUSP_BLOCKED (es %s)", pcb.EstadoActual)
+						return
+					}
+
+					go NotificarSuspensionAMemoria(pcb)
+					go VerificarAdmisiones()
+					return
+				}
+
+				// No se encontró el PID en ColaBlocked
+				log.Printf(" ⚠️ Timer expiró pero no se encontró PID %d en ColaBlocked", p.PID)
+
+			case <-p.CancelarSuspension:
+				log.Printf(" Timer de suspensión cancelado para PID %d", p.PID)
+				timer.Stop()
+				return
+			}
+		}()
+	}
+*/
 func NotificarSuspensionAMemoria(p *PCB) {
 	url := fmt.Sprintf("http://%s:%d/suspender", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
-
 	body, _ := json.Marshal(map[string]int{"pid": p.PID})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
 	if err != nil {
@@ -1646,6 +1719,7 @@ func NotificarSuspensionAMemoria(p *PCB) {
 		return
 	}
 	defer resp.Body.Close()
+	CanalPrueba <- struct{}{}
 
 	log.Printf(" Se notificó a Memoria la suspensión del PID %d", p.PID)
 
@@ -1670,41 +1744,72 @@ func NotificarFinProcesoAMemoria(pid int) {
 
 }
 
-func VerificarAdmisiones() {
-	//muColas.Lock()
-	//defer muColas.Unlock()
-
-	// Primero SUSP.READY
-	for len(ColaSuspReady) > 0 && HayMemoriaDisponible(ColaSuspReady[0].Tamanio) {
+/*func VerificarAdmisiones() {
+	for {
 		muColaSuspReady.Lock()
+		if len(ColaSuspReady) == 0 || !HayMemoriaDisponible(ColaSuspReady[0].Tamanio) {
+			muColaSuspReady.Unlock()
+			break
+		}
 		p := ColaSuspReady[0]
 		ColaSuspReady = ColaSuspReady[1:]
 		muColaSuspReady.Unlock()
-		if TraerDeSwapAMemoria(p) {
-			if p.EstadoActual != "EXIT" {
-				muCambiarEstado.Lock()
-				p.CambiarEstado("READY")
-				muCambiarEstado.Unlock()
-				//ColaReady = append(ColaReady, p)
-				//CanalReady <- struct{}{}
-				reencolarSiCorresponde(p)
-				log.Printf(" Proceso PID %d volvió a memoria (de SUSP.READY)", p.PID)
-			}
-		}
-	}
 
-	// Después NEW (si no hay SUSP.READY)
+		if TraerDeSwapAMemoria(p) {
+	p.muEstado.Lock()
+	if p.EstadoActual != "EXIT" {
+		p.CambiarEstado("READY")
+		p.muEstado.Unlock()
+		reencolarSiCorresponde(p)
+		log.Printf(" Proceso PID %d volvió a memoria (de SUSP.READY)", p.PID)
+	} else {
+		p.muEstado.Unlock()
+		log.Printf(" Proceso PID %d restaurado de swap pero estaba en EXIT", p.PID)
+	}
+}
+
 	muColaNew.Lock()
 	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible(ColaNew[0].Tamanio) {
-		//  En vez de llamar planificarLargoPMCP() directo,
-		// Mando señal para que PlanificadorLargoPlazo se encargue.
 		if len(CanalNew) == 0 {
 			CanalNew <- struct{}{}
 			log.Println(" Señal enviada a CanalNew para admitir desde NEW")
 		} else {
 			log.Println(" CanalNew ya tenía señal pendiente")
 		}
+	}
+	muColaNew.Unlock()
+}*/
 
+func VerificarAdmisiones() {
+	for {
+		muColaSuspReady.Lock()
+		if len(ColaSuspReady) == 0 || !HayMemoriaDisponible(ColaSuspReady[0].Tamanio) {
+			muColaSuspReady.Unlock()
+			break
+		}
+		p := ColaSuspReady[0]
+		ColaSuspReady = ColaSuspReady[1:]
+		muColaSuspReady.Unlock()
+
+		if p.EstadoActual != "EXIT" {
+			if TraerDeSwapAMemoria(p) {
+				muCambiarEstado.Lock()
+				p.CambiarEstado("READY")
+				muCambiarEstado.Unlock()
+				reencolarSiCorresponde(p)
+				log.Printf(" Proceso PID %d volvió a memoria (de SUSP.READY)", p.PID)
+			}
+		}
+	}
+
+	muColaNew.Lock()
+	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible(ColaNew[0].Tamanio) {
+		if len(CanalNew) == 0 {
+			CanalNew <- struct{}{}
+			log.Println(" Señal enviada a CanalNew para admitir desde NEW")
+		} else {
+			log.Println(" CanalNew ya tenía señal pendiente")
+		}
 	}
 	muColaNew.Unlock()
 }
