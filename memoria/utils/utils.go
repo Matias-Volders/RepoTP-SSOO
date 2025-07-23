@@ -851,7 +851,16 @@ func RestaurarProceso(pid int) error {
 	// ⚠️ Asignamos la raíz para que buscarFrameLibre lo vea
 	processMemoryMap[pid].TablasPaginas = root
 
-	for pagina, offset := range swapMap {
+	// 🔧 Ordenar páginas antes de restaurar
+	paginas := make([]int, 0, len(swapMap))
+	for pagina := range swapMap {
+		paginas = append(paginas, pagina)
+	}
+	sort.Ints(paginas)
+
+	for _, pagina := range paginas {
+		offset := swapMap[pagina]
+
 		// Calcular índices multinivel
 		indices := make([]int, niveles)
 		for j := 0; j < niveles; j++ {
@@ -871,7 +880,7 @@ func RestaurarProceso(pid int) error {
 			actual = actual.SubTablas[indices[j]]
 		}
 
-		// ✅ buscarFrameLibre ahora ve lo que ya se asignó a este proceso
+		// ✅ buscarFrameLibre ahora ve lo que ya se asignó
 		marco := buscarFrameLibre()
 		actual.Entradas[indices[niveles-1]] = &EntradaPagina{Frame: marco, Presente: true}
 
@@ -882,6 +891,9 @@ func RestaurarProceso(pid int) error {
 			return fmt.Errorf("error leyendo página %d de SWAP: %v", pagina, err)
 		}
 		copy(EspacioUsuario[marco*pageSize:(marco+1)*pageSize], buffer)
+
+		// ✅ Limpiar página del mapa de SWAP
+		delete(processMemoryMap[pid].SwapMap, pagina)
 
 		time.Sleep(time.Duration(config.SwapDelay) * time.Millisecond)
 		Logger.Info("SWAP lectura", slog.Int("PID", pid), slog.Int("Página", pagina), slog.Int("Marco", marco))
