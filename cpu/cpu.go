@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	//"io"
 	"log"
 	"net"
 	"net/http"
@@ -136,6 +135,14 @@ func ejecutarPCB(pcb *utils.PCB) {
 			return
 		}
 
+		if utils.CheckInterrupt(pcb.PID) {
+			logger.Logger.Info("Proceso interrumpido antes de ejecutar", "PID", pcb.PID)
+			logger.Logger.Info(" Llega interrupción al puerto Interrupt (pre-decode)")
+			duracion := int(time.Since(start).Milliseconds())
+			notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
+			return
+		}
+
 		if instrStr == "" {
 			logger.Infof("PID %d: Fin del pseudocódigo, enviando EXIT al Kernel", pcb.PID)
 			duracion := 0
@@ -152,7 +159,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 
 		case "NO_OP", "NOOP":
 			logger.Debugf("Ejecutando NO_OP")
-			interrumpido := utils.CheckInterrupt(pcb.PID)
+
+			/*interrumpido := utils.CheckInterrupt(pcb.PID)
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
@@ -160,7 +168,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 				duracion := 0
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
-			}
+			}*/
 			pcb.PC++
 			duracion := int(time.Since(start).Milliseconds())
 			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC, nil, duracion)
@@ -322,14 +330,14 @@ func ejecutarPCB(pcb *utils.PCB) {
 			pcb.PC++
 
 			// Check Interrupt
-			interrumpido := utils.CheckInterrupt(pcb.PID)
+			/*interrumpido := utils.CheckInterrupt(pcb.PID)
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
 				duracion := int(time.Since(start).Milliseconds())
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
-			}
+			}*/
 
 		case "GOTO":
 			if len(instr.Operandos) < 1 {
@@ -341,19 +349,18 @@ func ejecutarPCB(pcb *utils.PCB) {
 			logger.Debugf("GOTO - Cambiando PC del PID %d a %d", pcb.PC, nuevoPC)
 
 			// Check Interrupt
-			interrumpido := utils.CheckInterrupt(pcb.PID)
+			/*interrumpido := utils.CheckInterrupt(pcb.PID)
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
 				duracion := int(time.Since(start).Milliseconds())
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
-			}
+			}*/
 			//syscalls -->
 
 		case "EXIT":
 			logger.Debugf("Ejecutando EXIT")
-			//duracion := 0
 			duracion := 0
 			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil, duracion)
 			utils.TLBGlobal.LimpiarPorPID(pcb.PID)
