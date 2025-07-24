@@ -317,25 +317,6 @@ func PlanificadorLargoPlazo() {
 	}
 }
 
-/*
-func PlanificadorLargoPlazo() {
-	for {
-		fmt.Printf("\n [LARGO PLAZO] Esperando señal en CanalNew\n")
-		<-CanalNew
-
-		switch globals.ConfigGlobal.ReadyIngressAlgorithm {
-		case "FIFO":
-			planificarLargoFIFO()
-		case "PMCP":
-			planificarLargoPMCP()
-		default:
-			fmt.Printf(" Algoritmo de largo plazo inválido: %s\n", globals.ConfigGlobal.ReadyIngressAlgorithm)
-			continue
-		}
-		fmt.Printf("Switch ingresó con ReadyIngressAlgorithm='%s'\n", globals.ConfigGlobal.ReadyIngressAlgorithm)
-	}
-}*/
-
 func planificarLargoFIFO() {
 	if len(ColaSuspReady) > 0 {
 		fmt.Println(" No se puede admitir de NEW: hay procesos en SUSP READY")
@@ -797,14 +778,7 @@ func EnviarIO(dispositivo string, pid int, tiempo int, disp *globals.Dispositivo
 		Dispositivo: dispositivo,
 		Tiempo:      tiempo,
 	}
-	/*
-		ipIOObjetivo, puertoIOObjetivo := DatosDispositivoLibre(dispositivo)
-		OcuparIO(dispositivo, ipIOObjetivo, puertoIOObjetivo)
-	*/
-	//Agregar el err
 	jsonData, _ := json.Marshal(pedido)
-	//url := fmt.Sprintf("http://%s:%d/io", ip, puerto)
-	//dispositivosDisponibles
 	url := fmt.Sprintf("http://%s:%d/io", disp.IP, disp.Puerto)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
@@ -1110,19 +1084,6 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		// Iniciar timer de suspensión
 		go iniciarTimerSuspension(proceso)
 
-		/*
-			case "NOOP", "NO_OP":
-				// Acá actualizamos el PC recibido
-
-				if globals.ConfigGlobal.SchedulerAlgorithm == "FIFO" {
-					proceso.PC = datos.PC
-					log.Printf("FIFO - PID %d avanzó NOOP con PC=%d", datos.PID, datos.PC)
-					CanalReady <- struct{}{}
-				} else {
-					log.Printf(" Ignorado NOOP recibido en modo %s (PID=%d)", globals.ConfigGlobal.SchedulerAlgorithm, datos.PID)
-				}
-		*/
-
 	case "DUMP_MEMORY":
 		log.Printf(" Recibida syscall DUMP del PID %d", datos.PID)
 		LogSyscall(proceso.PID, "DUMP_MEMORY")
@@ -1397,6 +1358,25 @@ func HandlerSyscallDump(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Dump completado exitosamente para PID %d", pid)
 }
 
+func NotificarFinProcesoAMemoria(pid int) {
+	log.Printf(" Notificando fin de PID %d a Memoria", pid)
+
+	url := fmt.Sprintf("http://%s:%d/finalizar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
+
+	body, _ := json.Marshal(map[string]int{"pid": pid})
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
+	if err != nil {
+		log.Printf(" Error al notificar fin de proceso a Memoria: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+	body, _ = io.ReadAll(resp.Body)
+	log.Printf(" Respuesta de memoria al finalizar PID %d: %s", pid, string(body))
+
+	log.Printf("  Se notificó a Memoria la finalización del PID %d", pid)
+
+}
+
 func ManejarInitProc(w http.ResponseWriter, r *http.Request) {
 	var datosMap map[string]interface{}
 	if err := json.NewDecoder(r.Body).Decode(&datosMap); err != nil {
@@ -1504,7 +1484,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	muColaSuspBlocked.Lock()
 	for i, p := range ColaSuspBlocked {
 		if p.PID == data.PID {
-			<-CanalPrueba
+
 			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
 			muColaSuspBlocked.Unlock()
 
@@ -1519,7 +1499,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			log.Printf(" PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
 
 			//  Intentar traerlo a memoria
-
+			<-CanalPrueba
 			go VerificarAdmisiones()
 			w.WriteHeader(http.StatusOK)
 			return
@@ -1640,27 +1620,7 @@ func NotificarSuspensionAMemoria(p *PCB) {
 	}
 	defer resp.Body.Close()
 	CanalPrueba <- struct{}{}
-
 	log.Printf(" Se notificó a Memoria la suspensión del PID %d", p.PID)
-
-}
-
-func NotificarFinProcesoAMemoria(pid int) {
-	log.Printf(" Notificando fin de PID %d a Memoria", pid)
-
-	url := fmt.Sprintf("http://%s:%d/finalizar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
-
-	body, _ := json.Marshal(map[string]int{"pid": pid})
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
-	if err != nil {
-		log.Printf(" Error al notificar fin de proceso a Memoria: %v", err)
-		return
-	}
-	defer resp.Body.Close()
-	body, _ = io.ReadAll(resp.Body)
-	log.Printf(" Respuesta de memoria al finalizar PID %d: %s", pid, string(body))
-
-	log.Printf("  Se notificó a Memoria la finalización del PID %d", pid)
 
 }
 
@@ -1726,7 +1686,6 @@ func HayMemoriaDisponible(tamanio int) bool {
 
 func TraerDeSwapAMemoria(p *PCB) bool {
 	url := fmt.Sprintf("http://%s:%d/restaurar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
-
 	body, _ := json.Marshal(map[string]int{"pid": p.PID})
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
 	if err != nil {
@@ -1737,25 +1696,3 @@ func TraerDeSwapAMemoria(p *PCB) bool {
 
 	return resp.StatusCode == http.StatusOK
 }
-
-/*
-func CargarEnMemoria(p *PCB) bool {
-	url := fmt.Sprintf("http://%s:%d/des_suspender", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
-
-	body, _ := json.Marshal(map[string]int{"pid": p.PID})
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
-	if err != nil {
-		log.Printf(" Error al pedir /des_suspender para PID %d: %v", p.PID, err)
-		return false
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		log.Printf(" Memoria devolvió error al cargar PID %d (status %d)", p.PID, resp.StatusCode)
-		return false
-	}
-
-	log.Printf(" Proceso PID %d cargado exitosamente desde SWAP (/des_suspender)", p.PID)
-	return true
-}
-*/
