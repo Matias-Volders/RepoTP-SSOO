@@ -491,7 +491,7 @@ func PlanificadorCortoPlazo() {
 
 		switch globals.ConfigGlobal.SchedulerAlgorithm {
 		case "FIFO":
-			fmt.Println("➡ Entrando a planificarFIFO desde Corto Plazo") // VERIFICACIÓN
+			fmt.Println(" Entrando a planificarFIFO desde Corto Plazo") // VERIFICACIÓN
 			go planificarFIFO()
 		case "SJF":
 			go planificarSJF()
@@ -511,7 +511,7 @@ func planificarFIFO() {
 	var proceso *PCB
 
 	// Elegir proceso READY (ya se sabe que hay al menos uno, porque CanalReady despertó)
-	fmt.Printf("➡ ColaReady LEN antes de elegir: %d\n", len(ColaReady))
+	fmt.Printf(" ColaReady LEN antes de elegir: %d\n", len(ColaReady))
 
 	nuevaCola := []*PCB{}
 	for len(ColaReady) > 0 {
@@ -590,7 +590,7 @@ func planificarSJF() {
 	var proceso *PCB
 
 	// Elegir proceso con menor estimación
-	fmt.Printf("➡ ColaReady LEN antes de elegir: %d\n", len(ColaReady))
+	fmt.Printf(" ColaReady LEN antes de elegir: %d\n", len(ColaReady))
 
 	muColaReady.Lock()
 	candidato := seleccionarSJF(ColaReady)
@@ -815,106 +815,6 @@ func EnviarIO(dispositivo string, pid int, tiempo int, disp *globals.Dispositivo
 	body, _ := io.ReadAll(resp.Body)
 
 	log.Printf("Respuesta de IO: %s", string(body))
-}
-
-func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
-
-	//muColas.Lock()
-	//defer muColas.Unlock()
-	//muCambioIO.Lock()
-	//defer muCambioIO.Unlock()
-	var data struct {
-		PID         int    `json:"pid"`
-		Dispositivo string `json:"io"`
-		IP          string `json:"ip"`
-		Puerto      int    `json:"puerto"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
-		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
-		return
-	}
-	muGlobalsIOSRegistrados.Lock()
-	for i := range globals.IOSRegistrados {
-		d := &globals.IOSRegistrados[i]
-		fmt.Printf("Previo a liberar, nombre: %s, de IP: %s y de puerto %d.", data.Dispositivo, data.IP, data.Puerto)
-		fmt.Printf("Previo a liberar, nombre: %s, de IP: %s y de puerto %d.", d.Nombre, d.IP, d.Puerto)
-		if d.Nombre == data.Dispositivo && d.IP == data.IP && d.Puerto == data.Puerto {
-			fmt.Printf("Se liberó la IO de nombre: %s, de IP: %s y de puerto %d.", data.Dispositivo, d.IP, d.Puerto)
-			d.Semaforo <- struct{}{}
-			break
-		}
-	}
-	muGlobalsIOSRegistrados.Unlock()
-	log.Printf(" Recibido FIN de IO para PID %d", data.PID)
-
-	// 1 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
-	muColaSuspBlocked.Lock()
-	for i, p := range ColaSuspBlocked {
-		if p.PID == data.PID {
-
-			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
-			muColaSuspBlocked.Unlock()
-
-			muCambiarEstado.Lock()
-			p.CambiarEstado("SUSP_READY")
-			muCambiarEstado.Unlock()
-
-			muColaSuspReady.Lock()
-			ColaSuspReady = append(ColaSuspReady, p)
-			muColaSuspReady.Unlock()
-
-			log.Printf(" PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
-
-			//  Intentar traerlo a memoria
-			go VerificarAdmisiones()
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-	}
-	muColaSuspBlocked.Unlock()
-	// 2 Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
-	muColaBlocked.Lock()
-	for i, p := range ColaBlocked {
-		if p.PID == data.PID {
-
-			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
-			muColaBlocked.Unlock()
-			//  Check importante
-			if p.EstadoActual == "EXIT" {
-				fmt.Printf(" Handler IO: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-
-			muCambiarEstado.Lock()
-			p.CambiarEstado("READY")
-			muCambiarEstado.Unlock()
-			muColaReady.Lock()
-			ColaReady = append(ColaReady, p)
-			muColaReady.Unlock()
-			LogFinIO(p.PID)
-
-			// Cancelar timer de suspensión si estaba corriendo
-			if p.CancelarSuspension != nil {
-				close(p.CancelarSuspension)
-				p.CancelarSuspension = nil
-			}
-
-			select {
-			case CanalReady <- struct{}{}:
-				// Aviso si estaba vacío
-			default:
-				// No hago nada si ya estaba con señal pendiente
-			}
-
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-	}
-	muColaBlocked.Unlock()
-	log.Printf("PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
-	w.WriteHeader(http.StatusNotFound)
 }
 
 func MuerteIO(w http.ResponseWriter, r *http.Request) {
@@ -1333,7 +1233,7 @@ func HandlerSyscallDumpInternal(proceso *PCB, ipCPU string, puertoCPU string, pc
 	}
 
 	// Ahora pedir el dump a Memoria (bloqueante hasta respuesta)
-	log.Printf("➡️ Solicitando dump a Memoria para PID %d", pid)
+	log.Printf("️ Solicitando dump a Memoria para PID %d", pid)
 	ok := SolicitarDumpEnMemoria(pid)
 	if !ok {
 		// En caso de error → mandar a EXIT
@@ -1452,7 +1352,7 @@ func HandlerSyscallDump(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 🔹 Pedir a Memoria que haga el dump
-	log.Printf("➡️ Solicitando dump a Memoria para PID %d", pid)
+	log.Printf("️ Solicitando dump a Memoria para PID %d", pid)
 	ok := SolicitarDumpEnMemoria(pid)
 
 	if !ok {
@@ -1573,6 +1473,103 @@ func ManejarInterrupcion(w http.ResponseWriter, r *http.Request) {
 // Mediano plazo
 // -----------------------------------------------------------------------------
 
+func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
+
+	var data struct {
+		PID         int    `json:"pid"`
+		Dispositivo string `json:"io"`
+		IP          string `json:"ip"`
+		Puerto      int    `json:"puerto"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
+		return
+	}
+	muGlobalsIOSRegistrados.Lock()
+	for i := range globals.IOSRegistrados {
+		d := &globals.IOSRegistrados[i]
+		fmt.Printf("Previo a liberar, nombre: %s, de IP: %s y de puerto %d.", data.Dispositivo, data.IP, data.Puerto)
+		fmt.Printf("Previo a liberar, nombre: %s, de IP: %s y de puerto %d.", d.Nombre, d.IP, d.Puerto)
+		if d.Nombre == data.Dispositivo && d.IP == data.IP && d.Puerto == data.Puerto {
+			fmt.Printf("Se liberó la IO de nombre: %s, de IP: %s y de puerto %d.", data.Dispositivo, d.IP, d.Puerto)
+			d.Semaforo <- struct{}{}
+			break
+		}
+	}
+	muGlobalsIOSRegistrados.Unlock()
+	log.Printf(" Recibido FIN de IO para PID %d", data.PID)
+
+	// 1 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
+	muColaSuspBlocked.Lock()
+	for i, p := range ColaSuspBlocked {
+		if p.PID == data.PID {
+			<-CanalPrueba
+			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
+			muColaSuspBlocked.Unlock()
+
+			muCambiarEstado.Lock()
+			p.CambiarEstado("SUSP_READY")
+			muCambiarEstado.Unlock()
+
+			muColaSuspReady.Lock()
+			ColaSuspReady = append(ColaSuspReady, p)
+			muColaSuspReady.Unlock()
+
+			log.Printf(" PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
+
+			//  Intentar traerlo a memoria
+
+			go VerificarAdmisiones()
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+	}
+	muColaSuspBlocked.Unlock()
+	// 2 Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
+	muColaBlocked.Lock()
+	for i, p := range ColaBlocked {
+		if p.PID == data.PID {
+
+			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
+			muColaBlocked.Unlock()
+			//  Check importante
+			if p.EstadoActual == "EXIT" {
+				fmt.Printf(" Handler IO: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+
+			muCambiarEstado.Lock()
+			p.CambiarEstado("READY")
+			muCambiarEstado.Unlock()
+			muColaReady.Lock()
+			ColaReady = append(ColaReady, p)
+			muColaReady.Unlock()
+			LogFinIO(p.PID)
+
+			// Cancelar timer de suspensión si estaba corriendo
+			if p.CancelarSuspension != nil {
+				close(p.CancelarSuspension)
+				p.CancelarSuspension = nil
+			}
+
+			select {
+			case CanalReady <- struct{}{}:
+				// Aviso si estaba vacío
+			default:
+				// No hago nada si ya estaba con señal pendiente
+			}
+
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+	}
+	muColaBlocked.Unlock()
+	log.Printf("PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
+	w.WriteHeader(http.StatusNotFound)
+}
+
 func iniciarTimerSuspension(p *PCB) {
 	duracion := time.Duration(globals.ConfigGlobal.SuspensionTime) * time.Millisecond
 	timer := time.NewTimer(duracion)
@@ -1581,16 +1578,13 @@ func iniciarTimerSuspension(p *PCB) {
 	if p.CancelarSuspension == nil {
 		p.CancelarSuspension = make(chan struct{})
 	}
-	fmt.Printf("--------------PRINT PRUEBA 0--------------")
 
 	go func() {
-		fmt.Printf("--------------PRINT PRUEBA 1--------------")
+
 		select {
 		case <-timer.C:
 			muColaBlocked.Lock()
-			//muCambioIO.Lock() //Prueba
-			fmt.Printf("--------------PRINT PRUEBA 2--------------")
-			// Timer terminó → suspender si sigue en BLOCKED
+
 			for i, pcb := range ColaBlocked {
 				if pcb.PID == p.PID {
 					fmt.Println(" Encontré el PID en la cola")
@@ -1600,8 +1594,6 @@ func iniciarTimerSuspension(p *PCB) {
 						fmt.Printf("Pero el estado es: %s\n", pcb.EstadoActual)
 					}
 				}
-				fmt.Printf("--------------PRINT PRUEBA 3--------------")
-
 				if pcb.PID == p.PID && pcb.EstadoActual == "BLOCKED" {
 					// Sacar de BLOCKED
 					//muColaBlocked.Lock()
@@ -1618,17 +1610,15 @@ func iniciarTimerSuspension(p *PCB) {
 					log.Printf(" PID %d pasó a SUSP. BLOCKED\n", pcb.PID)
 
 					// Mover a swap
-					go NotificarSuspensionAMemoria(pcb)
-					// Intentar admitir procesos
-					<-CanalPrueba
-					//go VerificarAdmisiones()
 
-					//muCambioIO.Unlock()
+					go NotificarSuspensionAMemoria(pcb)
+
+					go VerificarAdmisiones()
+
 					return
 				}
 			}
-			//También afuera del for por si al entrar ya no estaba bloqueado
-			//muCambioIO.Unlock()
+
 			muColaBlocked.Unlock()
 
 		case <-p.CancelarSuspension:
@@ -1640,76 +1630,6 @@ func iniciarTimerSuspension(p *PCB) {
 	}()
 }
 
-/*
-	func iniciarTimerSuspension(p *PCB) {
-		duracion := time.Duration(globals.ConfigGlobal.SuspensionTime) * time.Millisecond
-		timer := time.NewTimer(duracion)
-
-		// Protección: crear canal si no existe (mejor hacerlo dentro de mutex si hay concurrencia en PCB)
-		if p.CancelarSuspension == nil {
-			p.CancelarSuspension = make(chan struct{})
-		}
-		fmt.Printf("--------------PRINT PRUEBA 0--------------")
-
-		go func() {
-			fmt.Printf("--------------PRINT PRUEBA 1--------------")
-			select {
-			case <-timer.C:
-				fmt.Printf("--------------PRINT PRUEBA 2--------------")
-
-				muColaBlocked.Lock()
-				defer muColaBlocked.Unlock()
-
-				for i, pcb := range ColaBlocked {
-					if pcb.PID != p.PID {
-						continue
-					}
-
-					fmt.Println(" Encontré el PID en la cola")
-
-					if pcb.EstadoActual != "BLOCKED" {
-						fmt.Printf(" Pero el estado es: %s\n", pcb.EstadoActual)
-						log.Printf(" ⛔ Timer ignorado: PID %d ya no está en BLOCKED", pcb.PID)
-						return
-					}
-
-					// Sacar de BLOCKED
-					ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
-
-					// Cambiar a SUSP_BLOCKED
-					muCambiarEstado.Lock()
-					pcb.CambiarEstado("SUSP_BLOCKED")
-					muCambiarEstado.Unlock()
-
-					// Agregar a ColaSuspBlocked
-					muColaSuspBlocked.Lock()
-					ColaSuspBlocked = append(ColaSuspBlocked, pcb)
-					muColaSuspBlocked.Unlock()
-
-					log.Printf(" PID %d suspendido por timeout. Estado: SUSP.BLOCKED", pcb.PID)
-
-					// 🧠 Validación antes de notificar
-					if pcb.EstadoActual != "SUSP_BLOCKED" {
-						log.Printf(" ❌ Cancelado NotificarSuspensionAMemoria: Estado ya no es SUSP_BLOCKED (es %s)", pcb.EstadoActual)
-						return
-					}
-
-					go NotificarSuspensionAMemoria(pcb)
-					go VerificarAdmisiones()
-					return
-				}
-
-				// No se encontró el PID en ColaBlocked
-				log.Printf(" ⚠️ Timer expiró pero no se encontró PID %d en ColaBlocked", p.PID)
-
-			case <-p.CancelarSuspension:
-				log.Printf(" Timer de suspensión cancelado para PID %d", p.PID)
-				timer.Stop()
-				return
-			}
-		}()
-	}
-*/
 func NotificarSuspensionAMemoria(p *PCB) {
 	url := fmt.Sprintf("http://%s:%d/suspender", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 	body, _ := json.Marshal(map[string]int{"pid": p.PID})
@@ -1744,47 +1664,12 @@ func NotificarFinProcesoAMemoria(pid int) {
 
 }
 
-/*func VerificarAdmisiones() {
-	for {
-		muColaSuspReady.Lock()
-		if len(ColaSuspReady) == 0 || !HayMemoriaDisponible(ColaSuspReady[0].Tamanio) {
-			muColaSuspReady.Unlock()
-			break
-		}
-		p := ColaSuspReady[0]
-		ColaSuspReady = ColaSuspReady[1:]
-		muColaSuspReady.Unlock()
-
-		if TraerDeSwapAMemoria(p) {
-	p.muEstado.Lock()
-	if p.EstadoActual != "EXIT" {
-		p.CambiarEstado("READY")
-		p.muEstado.Unlock()
-		reencolarSiCorresponde(p)
-		log.Printf(" Proceso PID %d volvió a memoria (de SUSP.READY)", p.PID)
-	} else {
-		p.muEstado.Unlock()
-		log.Printf(" Proceso PID %d restaurado de swap pero estaba en EXIT", p.PID)
-	}
-}
-
-	muColaNew.Lock()
-	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible(ColaNew[0].Tamanio) {
-		if len(CanalNew) == 0 {
-			CanalNew <- struct{}{}
-			log.Println(" Señal enviada a CanalNew para admitir desde NEW")
-		} else {
-			log.Println(" CanalNew ya tenía señal pendiente")
-		}
-	}
-	muColaNew.Unlock()
-}*/
-
 func VerificarAdmisiones() {
 	for {
 		muColaSuspReady.Lock()
 		if len(ColaSuspReady) == 0 || !HayMemoriaDisponible(ColaSuspReady[0].Tamanio) {
 			muColaSuspReady.Unlock()
+			//fmt.Printf("ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑñ")
 			break
 		}
 		p := ColaSuspReady[0]
@@ -1822,7 +1707,7 @@ func HayMemoriaDisponible(tamanio int) bool {
 
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(data))
 	if err != nil {
-		log.Printf("❌ Error al consultar disponibilidad de memoria: %v", err)
+		log.Printf(" Error al consultar disponibilidad de memoria: %v", err)
 		return false
 	}
 	defer resp.Body.Close()
@@ -1831,11 +1716,11 @@ func HayMemoriaDisponible(tamanio int) bool {
 		Disponible bool `json:"disponible"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&resultado); err != nil {
-		log.Printf("❌ Error al decodificar respuesta de Memoria: %v", err)
+		log.Printf(" Error al decodificar respuesta de Memoria: %v", err)
 		return false
 	}
 
-	log.Printf("✅ Memoria disponible para %d bytes: %v", tamanio, resultado.Disponible)
+	log.Printf(" Memoria disponible para %d bytes: %v", tamanio, resultado.Disponible)
 	return resultado.Disponible
 }
 
@@ -1853,6 +1738,7 @@ func TraerDeSwapAMemoria(p *PCB) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
+/*
 func CargarEnMemoria(p *PCB) bool {
 	url := fmt.Sprintf("http://%s:%d/des_suspender", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
 
@@ -1872,3 +1758,4 @@ func CargarEnMemoria(p *PCB) bool {
 	log.Printf(" Proceso PID %d cargado exitosamente desde SWAP (/des_suspender)", p.PID)
 	return true
 }
+*/

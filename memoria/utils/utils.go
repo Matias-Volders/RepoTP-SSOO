@@ -496,7 +496,7 @@ func HandlerPuedoAlmacenar(w http.ResponseWriter, r *http.Request) {
 	framesDisponibles := contarFramesLibres()
 	disponible := paginasNecesarias <= framesDisponibles
 
-	log.Printf("📦 /puedo_almacenar => %d páginas pedidas, %d frames libres, resultado: %v",
+	log.Printf(" /puedo_almacenar => %d páginas pedidas, %d frames libres, resultado: %v",
 		paginasNecesarias, framesDisponibles, disponible)
 
 	w.Header().Set("Content-Type", "application/json")
@@ -772,7 +772,7 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 
 // Guarda el contenido del proceso en el archivo swap
 func SuspenderProceso(pid int) error {
-	Logger.Info("📥 Pedido de suspensión recibido", slog.Int("PID", pid))
+	Logger.Info(" Pedido de suspensión recibido", slog.Int("PID", pid))
 
 	tabla := processMemoryMap[pid].TablasPaginas
 	if tabla == nil {

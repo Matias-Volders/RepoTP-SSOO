@@ -57,33 +57,6 @@ type IORequest struct {
 	Tiempo int `json:"tiempo"` // duración en segundos
 }
 
-/*
-	func HandleIORequest(w http.ResponseWriter, r *http.Request) {
-		var req IORequest
-		err := json.NewDecoder(r.Body).Decode(&req)
-		if err != nil {
-			http.Error(w, "Solicitud inválida", http.StatusBadRequest)
-			return
-		}
-		go simularOperacionIO(req.PID, req.Tiempo)
-		w.WriteHeader(http.StatusAccepted)
-	}
-
-	func simularOperacionIO(pid, tiempo int) {
-		log.Printf("Iniciando operación de IO para PID %d durante %d segundos\n", pid, tiempo)
-		time.Sleep(time.Duration(tiempo) * time.Second)
-		// Cuando termina, notificamos al Kernel
-		err := NotifyKernelFinIO(pid)
-		if err != nil {
-			log.Printf("Error notificando al Kernel: %v", err)
-		} else {
-			log.Printf("Se notificó al Kernel la finalización de la operación de IO para PID %d\n", pid)
-		}
-	}
-
-
-*/
-
 func NotificarFinIO(pid int, dispositivo string, ip string, puerto int) {
 	body := map[string]interface{}{
 		"pid":    pid,
