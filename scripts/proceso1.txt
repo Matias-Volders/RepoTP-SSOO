@@ -4,6 +4,7 @@ NOOP
 NOOP
 NOOP
 NOOP
+INIT_PROC scripts/proceso_largo.txt 0
 NOOP
 NOOP
 NOOP

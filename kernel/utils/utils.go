@@ -365,7 +365,7 @@ func planificarLargoPMCP() {
 	for {
 		muColaNew.Lock()
 		menor := seleccionarPMCP(ColaNew)
-		muColaNew.Lock()
+		muColaNew.Unlock()
 		if menor == nil {
 			fmt.Println(" No hay más procesos seleccionables en NEW")
 			break
@@ -748,8 +748,8 @@ func DatosDispositivoLibre(dispositivo string) *globals.DispositivoIO {
 		if punteroAIORegistrado.Nombre != dispositivo {
 			continue
 		}
-		<-punteroAIORegistrado.Semaforo
 		muGlobalsIOSRegistrados.Unlock()
+		<-punteroAIORegistrado.Semaforo
 		return punteroAIORegistrado
 	}
 	muGlobalsIOSRegistrados.Unlock()
@@ -1025,6 +1025,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 	case "IO", "I/O":
 		// Validar que exista el dispositivo
+
 		if !DispositivoConectado(datos.Dispositivo) {
 			log.Printf("Dispositivo IO inválido solicitado: %s", datos.Dispositivo)
 			muCambiarEstado.Lock()
@@ -1043,8 +1044,10 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		muCambiarEstado.Lock()
 		proceso.CambiarEstado("BLOCKED")
 		muCambiarEstado.Unlock()
+
 		select {
 		case CanalReady <- struct{}{}:
+
 			// Aviso si estaba vacío
 		default:
 			// No hago nada si ya estaba con señal pendiente
@@ -1052,10 +1055,11 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		muProcesosEnEjecucion.Lock()
 		delete(ProcesosEnEjecucion, clave)
 		muProcesosEnEjecucion.Unlock()
+
 		CPUsDisponibles <- struct{}{}
 		select {
 		case globals.EstadoCPUs[clave] <- struct{}{}:
-			// ok
+			fmt.Printf("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIi")
 		default:
 			log.Printf(" EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
 		}
@@ -1127,6 +1131,7 @@ func reencolarSiCorresponde(p *PCB) {
 	for _, existente := range ColaReady {
 		if existente.PID == p.PID {
 			log.Printf(" PID %d ya está en ColaReady, no se reencola", p.PID)
+			muColaReady.Unlock()
 			return
 		}
 	}
@@ -1466,8 +1471,34 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
 		return
 	}
+	/*log.Printf(" Recibido FIN de IO para PID %d", data.PID)
+	var liberado bool
+
+	// 1. Liberar semáforo correspondiente
 	muGlobalsIOSRegistrados.Lock()
 	for i := range globals.IOSRegistrados {
+		d := &globals.IOSRegistrados[i]
+		if d.Nombre == data.Dispositivo && d.IP == data.IP && d.Puerto == data.Puerto {
+			select {
+			case d.Semaforo <- struct{}{}:
+				log.Printf(" IO %s (%s:%d) liberada correctamente", d.Nombre, d.IP, d.Puerto)
+			default:
+				log.Printf(" IO %s (%s:%d) ya estaba libre (semaforo lleno)", d.Nombre, d.IP, d.Puerto)
+			}
+			liberado = true
+			break
+		}
+	}
+	muGlobalsIOSRegistrados.Unlock()
+
+	if !liberado {
+		log.Printf(" No se encontró IO coincidente para liberar: %s (%s:%d)", data.Dispositivo, data.IP, data.Puerto)
+	}
+	*/
+	muGlobalsIOSRegistrados.Lock()
+
+	for i := range globals.IOSRegistrados {
+
 		d := &globals.IOSRegistrados[i]
 		fmt.Printf("Previo a liberar, nombre: %s, de IP: %s y de puerto %d.", data.Dispositivo, data.IP, data.Puerto)
 		fmt.Printf("Previo a liberar, nombre: %s, de IP: %s y de puerto %d.", d.Nombre, d.IP, d.Puerto)
@@ -1482,12 +1513,12 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 1 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
 	muColaSuspBlocked.Lock()
+
 	for i, p := range ColaSuspBlocked {
 		if p.PID == data.PID {
 
 			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
 			muColaSuspBlocked.Unlock()
-
 			muCambiarEstado.Lock()
 			p.CambiarEstado("SUSP_READY")
 			muCambiarEstado.Unlock()
@@ -1563,6 +1594,7 @@ func iniciarTimerSuspension(p *PCB) {
 
 		select {
 		case <-timer.C:
+
 			muColaBlocked.Lock()
 
 			for i, pcb := range ColaBlocked {

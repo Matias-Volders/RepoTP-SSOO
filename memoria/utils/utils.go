@@ -485,7 +485,7 @@ func HandlerPuedoAlmacenar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Tamanio <= 0 {
+	if req.Tamanio < 0 {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]bool{"disponible": false})
 		return
