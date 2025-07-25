@@ -125,11 +125,13 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("CPU registrada: %s (%s:%d)", idCPU, datos.IP, datos.Puerto)
 
-		CPUsDisponibles <- struct{}{}
+		clave := fmt.Sprintf("%s:%d", datos.IP, datos.Puerto)
+		LiberarCPU(clave)
+		/*CPUsDisponibles <- struct{}{}
 
 		clave := fmt.Sprintf("%s:%d", datos.IP, datos.Puerto)
 		globals.EstadoCPUs[clave] = make(chan struct{}, 1)
-		globals.EstadoCPUs[clave] <- struct{}{} // la CPU está libre
+		globals.EstadoCPUs[clave] <- struct{}{} // la CPU está libre*/
 
 	case "IO":
 		nuevaIO := globals.DispositivoIO{
@@ -252,6 +254,31 @@ var muGlobalsIOSRegistrados sync.Mutex
 // funcion cambiadora de estados
 // -----------------------------------------------------------------------------
 
+func LiberarCPU(clave string) {
+	// 1. Sacar del mapa de procesos en ejecución
+	muProcesosEnEjecucion.Lock()
+	delete(ProcesosEnEjecucion, clave)
+	muProcesosEnEjecucion.Unlock()
+
+	// 2. Liberar token global
+	select {
+	case CPUsDisponibles <- struct{}{}:
+		log.Printf(" Token global liberado para CPU %s", clave)
+	default:
+		// ya estaba libre
+	}
+
+	// 3. Liberar token individual
+	if sem, ok := globals.EstadoCPUs[clave]; ok {
+		select {
+		case sem <- struct{}{}:
+			log.Printf(" CPU %s marcada como libre", clave)
+		default:
+			// ya estaba libre
+		}
+	}
+}
+
 func (pcb *PCB) CambiarEstado(nuevoEstado string) {
 	if pcb.EstadoActual == "EXIT" {
 		fmt.Printf(" CambiarEstado ignorado para PID %d: ya está en EXIT\n", pcb.PID)
@@ -273,8 +300,9 @@ func (pcb *PCB) CambiarEstado(nuevoEstado string) {
 	pcb.MetricasContador[nuevoEstado] += 1
 
 	LogCambioEstado(pcb.PID, pcb.EstadoActual, nuevoEstado)
-
+	//muCambiarEstado.Lock()
 	pcb.EstadoActual = nuevoEstado
+	//muCambiarEstado.Unlock()
 	pcb.InicioEstado = ahora
 }
 
@@ -449,9 +477,7 @@ func DespacharProcesoACPU(pcb *PCB, ip string, puerto int) bool {
 	if err != nil {
 		log.Printf("Error enviando proceso a CPU %s:%d: %v", ip, puerto, err)
 		// Limpieza en caso de error
-		muProcesosEnEjecucion.Lock()
-		delete(ProcesosEnEjecucion, strconv.Itoa(puerto))
-		muProcesosEnEjecucion.Unlock()
+		LiberarCPU(clave)
 		return false
 	}
 	defer resp.Body.Close()
@@ -473,11 +499,11 @@ func PlanificadorCortoPlazo() {
 		switch globals.ConfigGlobal.SchedulerAlgorithm {
 		case "FIFO":
 			fmt.Println(" Entrando a planificarFIFO desde Corto Plazo") // VERIFICACIÓN
-			go planificarFIFO()
+			/*go*/ planificarFIFO()
 		case "SJF":
-			go planificarSJF()
+			/*go*/ planificarSJF()
 		case "SRT":
-			go planificarSRT()
+			/*go*/ planificarSRT()
 		default:
 			log.Printf("Algoritmo desconocido en config: %s", globals.ConfigGlobal.SchedulerAlgorithm)
 		}
@@ -493,20 +519,23 @@ func planificarFIFO() {
 
 	// Elegir proceso READY (ya se sabe que hay al menos uno, porque CanalReady despertó)
 	fmt.Printf(" ColaReady LEN antes de elegir: %d\n", len(ColaReady))
-
+	muNuevaCola.Lock()
 	nuevaCola := []*PCB{}
+	muNuevaCola.Unlock()
 	for len(ColaReady) > 0 {
 		muColaReady.Lock()
 		candidato := ColaReady[0]
 		ColaReady = ColaReady[1:]
 		muColaReady.Unlock()
 		fmt.Printf("🔎 Inspeccionando PID=%d Estado=%s\n", candidato.PID, candidato.EstadoActual)
-
+		muCambiarEstado.Lock()
 		if candidato.EstadoActual == "READY" {
 			proceso = candidato
 			fmt.Printf(" Seleccionado PID=%d\n", candidato.PID)
+			muCambiarEstado.Unlock()
 			break
 		}
+		muCambiarEstado.Unlock()
 		muNuevaCola.Lock()
 		nuevaCola = append(nuevaCola, candidato)
 		muNuevaCola.Unlock()
@@ -524,7 +553,7 @@ func planificarFIFO() {
 
 	fmt.Printf(" Esperando CPU disponible para PID=%d\n", proceso.PID)
 	<-CPUsDisponibles
-
+	fmt.Printf("PASE EL CANALLLLLLLLLLLLLLLLLLLLLLLLLL 1")
 	// Intentar encontrar CPU realmente libre
 	dispatched := false
 	for id, cpu := range globals.CPUsConectadas {
@@ -580,10 +609,12 @@ func planificarSJF() {
 		muColaReady.Lock()
 		ColaReady = removerDeCola(ColaReady, candidato)
 		muColaReady.Unlock()
+		muCambiarEstado.Lock()
 		if candidato.EstadoActual == "READY" {
 			proceso = candidato
 			fmt.Printf(" Seleccionado PID=%d con estimación %.2f\n", proceso.PID, proceso.EstimadoRafaga)
 		}
+		muCambiarEstado.Unlock()
 	}
 
 	if proceso == nil {
@@ -593,8 +624,10 @@ func planificarSJF() {
 
 	fmt.Printf(" Esperando token global de CPU disponible para PID=%d\n", proceso.PID)
 	<-CPUsDisponibles
+	fmt.Printf("PASE EL CANALLLLLLLLLLLLLLLLLLLLLLLLLL 2")
 
 	dispatched := false
+	var clave string
 	for id, cpu := range globals.CPUsConectadas {
 		clave := fmt.Sprintf("%s:%d", cpu.IP, cpu.Puerto)
 
@@ -631,7 +664,8 @@ func planificarSJF() {
 		muColaReady.Lock()
 		ColaReady = append([]*PCB{proceso}, ColaReady...)
 		muColaReady.Unlock()
-		CPUsDisponibles <- struct{}{} // Devolver token global
+		LiberarCPU(clave)
+		//CPUsDisponibles <- struct{}{} // Devolver token global
 	}
 }
 
@@ -931,25 +965,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		ColaReady = append(ColaReady, proceso)
 		muColaReady.Unlock()
 
-		muProcesosEnEjecucion.Lock()
-		delete(ProcesosEnEjecucion, clave)
-		muProcesosEnEjecucion.Unlock()
-
-		select {
-		case CPUsDisponibles <- struct{}{}:
-			log.Printf(" CPU %s liberada tras interrupción", clave)
-		default:
-			log.Printf(" CPU %s ya estaba libre (interrupción)", clave)
-		}
-
-		if sem, ok := globals.EstadoCPUs[clave]; ok {
-			select {
-			case sem <- struct{}{}:
-				log.Printf(" CPU %s marcada como libre (interrupción)", clave)
-			default:
-				log.Printf(" CPU %s ya estaba libre en EstadoCPUs (interrupción)", clave)
-			}
-		}
+		LiberarCPU(clave)
 
 		select {
 		case CanalReady <- struct{}{}:
@@ -962,7 +978,6 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		muCambiarEstado.Lock()
 		proceso.CambiarEstado("EXIT")
 		muCambiarEstado.Unlock()
-
 		// Loguear fin de proceso
 		LogFinProceso(proceso.PID)
 
@@ -981,8 +996,9 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		muColaReady.Lock()
 		ColaReady = removerDeColaPorPID(ColaReady, proceso.PID)
 		muColaReady.Unlock()
+		LiberarCPU(clave)
 		//  LIBERAR CPU (clave = ip:puerto real)
-		muProcesosEnEjecucion.Lock()
+		/*muProcesosEnEjecucion.Lock()
 		delete(ProcesosEnEjecucion, clave)
 		muProcesosEnEjecucion.Unlock()
 		log.Printf("Eliminado proceso en ejecución en clave %s", clave)
@@ -1005,7 +1021,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			log.Printf(" No existe EstadoCPUs para clave '%s', NO se libera nada", clave)
-		}
+		}*/
 
 		//  Verificar si hay procesos pendientes en READY
 		muColaReady.Lock()
@@ -1032,10 +1048,11 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			proceso.CambiarEstado("EXIT")
 			muCambiarEstado.Unlock()
 			LogFinProceso(proceso.PID)
-			muProcesosEnEjecucion.Lock()
+			/*muProcesosEnEjecucion.Lock()
 			delete(ProcesosEnEjecucion, clave)
 			muProcesosEnEjecucion.Unlock()
-			CPUsDisponibles <- struct{}{}
+			CPUsDisponibles <- struct{}{}*/
+			LiberarCPU(clave)
 			return
 		}
 		LogSyscall(proceso.PID, "IO")
@@ -1052,17 +1069,19 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		default:
 			// No hago nada si ya estaba con señal pendiente
 		}
-		muProcesosEnEjecucion.Lock()
+		LiberarCPU(clave)
+
+		/*muProcesosEnEjecucion.Lock()
 		delete(ProcesosEnEjecucion, clave)
 		muProcesosEnEjecucion.Unlock()
 
 		CPUsDisponibles <- struct{}{}
 		select {
 		case globals.EstadoCPUs[clave] <- struct{}{}:
-			fmt.Printf("IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIi")
+			fmt.Printf("ENTREE AL CANAL DUDOSO")
 		default:
 			log.Printf(" EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
-		}
+		}*/
 
 		// Encolar en la cola específica del dispositivo
 		muColaBlocked.Lock()
@@ -1117,11 +1136,13 @@ func estaEnEjecucion(pid int) bool {
 }
 
 func reencolarSiCorresponde(p *PCB) {
-
+	muCambiarEstado.Lock()
 	if p.EstadoActual != "READY" {
+		muCambiarEstado.Unlock()
 		log.Printf(" PID %d no está en READY, no se reencola", p.PID)
 		return
 	}
+	muCambiarEstado.Unlock()
 	if estaEnEjecucion(p.PID) {
 		log.Printf(" PID %d está ejecutando, no se reencola", p.PID)
 		return
@@ -1166,7 +1187,7 @@ func removerDeColaPorPID(cola []*PCB, pid int) []*PCB {
 
 func HandlerSyscallDumpInternal(proceso *PCB, ipCPU string, puertoCPU string, pc int) {
 	pid := proceso.PID
-	claveCPU := fmt.Sprintf("%s:%s", ipCPU, puertoCPU)
+	clave := fmt.Sprintf("%s:%s", ipCPU, puertoCPU)
 
 	log.Printf(" [Syscall DUMP] Iniciada para PID=%d", pid)
 
@@ -1175,7 +1196,9 @@ func HandlerSyscallDumpInternal(proceso *PCB, ipCPU string, puertoCPU string, pc
 	proceso.CambiarEstado("BLOCKED")
 	muCambiarEstado.Unlock()
 
-	// Quitar de ProcesosEnEjecucion
+	LiberarCPU(clave)
+
+	/* Quitar de ProcesosEnEjecucion
 	muProcesosEnEjecucion.Lock()
 	delete(ProcesosEnEjecucion, claveCPU)
 	muProcesosEnEjecucion.Unlock()
@@ -1196,7 +1219,7 @@ func HandlerSyscallDumpInternal(proceso *PCB, ipCPU string, puertoCPU string, pc
 		default:
 			log.Printf(" CPU %s ya estaba libre (DUMP)", claveCPU)
 		}
-	}
+	}*/
 
 	// Ahora pedir el dump a Memoria (bloqueante hasta respuesta)
 	log.Printf("️ Solicitando dump a Memoria para PID %d", pid)
@@ -1284,7 +1307,8 @@ func HandlerSyscallDump(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if proceso != nil {
-		delete(ProcesosEnEjecucion, claveCPU)
+		//	delete(ProcesosEnEjecucion, claveCPU)
+		LiberarCPU(claveCPU)
 	}
 	muProcesosEnEjecucion.Unlock()
 
@@ -1307,7 +1331,7 @@ func HandlerSyscallDump(w http.ResponseWriter, r *http.Request) {
 		log.Printf(" CPUsDisponibles ya estaba lleno (DUMP)")
 	}
 
-	//  Liberar semáforo por CPU
+	// Liberar semáforo por CPU
 	if sem, ok := globals.EstadoCPUs[claveCPU]; ok {
 		select {
 		case sem <- struct{}{}:
@@ -1545,13 +1569,13 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
 			muColaBlocked.Unlock()
 			//  Check importante
+			muCambiarEstado.Lock()
 			if p.EstadoActual == "EXIT" {
 				fmt.Printf(" Handler IO: PID %d ya está en EXIT, no se encola a READY.\n", p.PID)
 				w.WriteHeader(http.StatusOK)
+				muCambiarEstado.Unlock()
 				return
 			}
-
-			muCambiarEstado.Lock()
 			p.CambiarEstado("READY")
 			muCambiarEstado.Unlock()
 			muColaReady.Lock()
@@ -1598,15 +1622,20 @@ func iniciarTimerSuspension(p *PCB) {
 			muColaBlocked.Lock()
 
 			for i, pcb := range ColaBlocked {
+				muCambiarEstado.Lock()
+				estado := pcb.EstadoActual
+
 				if pcb.PID == p.PID {
 					fmt.Println(" Encontré el PID en la cola")
-					if pcb.EstadoActual == "BLOCKED" {
+
+					if estado == "BLOCKED" {
 						fmt.Println("Está en BLOCKED, entro al if")
 					} else {
-						fmt.Printf("Pero el estado es: %s\n", pcb.EstadoActual)
+						fmt.Printf("Pero el estado es: %s\n", estado)
 					}
 				}
-				if pcb.PID == p.PID && pcb.EstadoActual == "BLOCKED" {
+				muCambiarEstado.Unlock()
+				if pcb.PID == p.PID && estado == "BLOCKED" {
 					// Sacar de BLOCKED
 					//muColaBlocked.Lock()
 					ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
@@ -1668,7 +1697,10 @@ func VerificarAdmisiones() {
 		ColaSuspReady = ColaSuspReady[1:]
 		muColaSuspReady.Unlock()
 
-		if p.EstadoActual != "EXIT" {
+		muCambiarEstado.Lock()
+		estado := p.EstadoActual
+		muCambiarEstado.Unlock()
+		if estado != "EXIT" {
 			if TraerDeSwapAMemoria(p) {
 				muCambiarEstado.Lock()
 				p.CambiarEstado("READY")
