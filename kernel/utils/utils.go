@@ -357,14 +357,14 @@ func planificarLargoFIFO() {
 		return
 	}
 	proceso := ColaNew[0]
-	ColaNew = ColaNew[1:]
-	muColaNew.Unlock()
-	if !HayMemoriaDisponible(proceso.Tamanio) {
 
+	if !HayMemoriaDisponible(proceso.Tamanio) {
+		muColaNew.Unlock()
 		fmt.Println(" No hay memoria suficiente para admitir NEW")
 		return
 	}
-
+	ColaNew = ColaNew[1:]
+	muColaNew.Unlock()
 	if EnviarProcesoAMemoriaYConfirmar(proceso) {
 		muCambiarEstado.Lock()
 		proceso.CambiarEstado("READY")
@@ -997,31 +997,6 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		ColaReady = removerDeColaPorPID(ColaReady, proceso.PID)
 		muColaReady.Unlock()
 		LiberarCPU(clave)
-		//  LIBERAR CPU (clave = ip:puerto real)
-		/*muProcesosEnEjecucion.Lock()
-		delete(ProcesosEnEjecucion, clave)
-		muProcesosEnEjecucion.Unlock()
-		log.Printf("Eliminado proceso en ejecución en clave %s", clave)
-
-		//  TOKEN GLOBAL
-		select {
-		case CPUsDisponibles <- struct{}{}:
-			log.Printf(" Token devuelto a CPUsDisponibles (EXIT)")
-		default:
-			log.Printf(" CPUsDisponibles ya estaba lleno (EXIT)")
-		}
-
-		//  TOKEN POR CPU
-		if sem, ok := globals.EstadoCPUs[clave]; ok {
-			select {
-			case sem <- struct{}{}:
-				log.Printf(" CPU %s liberada correctamente (EXIT)", clave)
-			default:
-				log.Printf(" CPU %s ya estaba libre (EXIT)", clave)
-			}
-		} else {
-			log.Printf(" No existe EstadoCPUs para clave '%s', NO se libera nada", clave)
-		}*/
 
 		//  Verificar si hay procesos pendientes en READY
 		muColaReady.Lock()
@@ -1712,7 +1687,8 @@ func VerificarAdmisiones() {
 	}
 
 	muColaNew.Lock()
-	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible(ColaNew[0].Tamanio) {
+	//if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible(ColaNew[0].Tamanio) {
+	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 {
 		if len(CanalNew) == 0 {
 			CanalNew <- struct{}{}
 			log.Println(" Señal enviada a CanalNew para admitir desde NEW")
