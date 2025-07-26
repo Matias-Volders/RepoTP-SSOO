@@ -1603,7 +1603,7 @@ func iniciarTimerSuspension(p *PCB) {
 			for i, pcb := range ColaBlocked {
 				muCambiarEstado.Lock()
 				estado := pcb.EstadoActual
-
+				muCambiarEstado.Unlock()
 				if pcb.PID == p.PID {
 					fmt.Println(" Encontré el PID en la cola")
 
@@ -1613,10 +1613,9 @@ func iniciarTimerSuspension(p *PCB) {
 						fmt.Printf("Pero el estado es: %s\n", estado)
 					}
 				}
-				muCambiarEstado.Unlock()
+				
 				if pcb.PID == p.PID && estado == "BLOCKED" {
 					// Sacar de BLOCKED
-					//muColaBlocked.Lock()
 					ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
 					muColaBlocked.Unlock()
 					muCambiarEstado.Lock()
