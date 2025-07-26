@@ -346,7 +346,11 @@ func PlanificadorLargoPlazo() {
 }
 
 func planificarLargoFIFO() {
-	if len(ColaSuspReady) > 0 {
+	muColaSuspReady.Lock()
+	haySuspReady := len(ColaSuspReady) > 0
+	muColaSuspReady.Unlock()
+
+	if haySuspReady {
 		fmt.Println(" No se puede admitir de NEW: hay procesos en SUSP READY")
 		return
 	}
