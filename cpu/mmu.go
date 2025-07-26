@@ -18,7 +18,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 	pagina := direccionLogica / globals.ConfigCPU.PageSize // calcular número de página
 	desplazamiento := direccionLogica % globals.ConfigCPU.PageSize
 
-	logger.Logger.Warn("🚨 Entré a TraducirDireccion", "pid", pid, "pagina", pagina)
+	logger.Logger.Warn("Entré a TraducirDireccion", "pid", pid, "pagina", pagina)
 
 	//  Validaciones por si falta inicialización
 	if utils.CacheGlobal == nil {

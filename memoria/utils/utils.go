@@ -30,21 +30,20 @@ var processMemoryMap = make(map[int]*ProcesoMemoria)
 // =============================
 
 type Config struct {
-	PortMemory      int    `json:"puerto_memoria"`
-	IPMemory        string `json:"ip_memoria"`
-	TamanioMemoria  int    `json:"tamanio_de_memoria"`
-	PageSize        int    `json:"page_size"`
-	EntriesPerPage  int    `json:"entries_per_page"`
-	NumberOfLevels  int    `json:"number_of_levels"`
-	MemoryDelay     int    `json:"memory_delay"`
-	SwapfilePath    string `json:"swapfile_path"`
-	SwapDelay       int    `json:"swap_delay"`
-	LogLevel        string `json:"log_level"`
-	DumpPath        string `json:"dump_path"`
-	ScriptsPath     string `json:"scripts_path"`
-	IPKernel        string `json:"ip_kernel"`
-	PuertoKernel    int    `json:"puerto_kernel"`
-	RetardoAccesoTP int    `json:"retardo_acceso_tp"`
+	PortMemory     int    `json:"puerto_memoria"`
+	IPMemory       string `json:"ip_memoria"`
+	TamanioMemoria int    `json:"tamanio_de_memoria"`
+	PageSize       int    `json:"page_size"`
+	EntriesPerPage int    `json:"entries_per_page"`
+	NumberOfLevels int    `json:"number_of_levels"`
+	MemoryDelay    int    `json:"memory_delay"`
+	SwapfilePath   string `json:"swapfile_path"`
+	SwapDelay      int    `json:"swap_delay"`
+	LogLevel       string `json:"log_level"`
+	DumpPath       string `json:"dump_path"`
+	ScriptsPath    string `json:"scripts_path"`
+	IPKernel       string `json:"ip_kernel"`
+	PuertoKernel   int    `json:"puerto_kernel"`
 }
 type EntradaPagina struct {
 	Frame    int
@@ -185,6 +184,7 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	sort.Ints(framesOcupados)
 	log.Printf("[INIT DEBUG] Frames ocupados actualmente: %v", framesOcupados)
 
 }
@@ -745,7 +745,7 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 
 	tabla := proc.TablasPaginas
 	for i := 0; i < numLevels-1; i++ {
-		time.Sleep(time.Duration(config.RetardoAccesoTP) * time.Millisecond)
+		time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
 		proc.Metricas.AccesosTP++
 		Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d", pid, i, indices[i]))
 
@@ -756,7 +756,7 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 		tabla = sub
 	}
 
-	time.Sleep(time.Duration(config.RetardoAccesoTP) * time.Millisecond)
+	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
 	proc.Metricas.AccesosTP++
 	Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d", pid, numLevels-1, indices[numLevels-1]))
 

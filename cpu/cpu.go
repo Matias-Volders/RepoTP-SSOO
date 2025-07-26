@@ -178,66 +178,99 @@ func ejecutarPCB(pcb *utils.PCB) {
 				logger.Logger.Error("Instrucción READ mal formada", "operandos", instr.Operandos)
 				break
 			}
+
 			direccionLogica, _ := strconv.Atoi(instr.Operandos[0])
 			tamanio, _ := strconv.Atoi(instr.Operandos[1])
-
 			direccionFisica, err := TraducirDireccion(pcb.PID, direccionLogica)
 			if err != nil {
 				logger.Logger.Error("Error en traducción para READ", "error", err)
 				break
 			}
+
 			numPagina := direccionLogica / globals.ConfigCPU.PageSize
+			offset := direccionLogica % globals.ConfigCPU.PageSize
 
-			if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
-				entrada.Usada = true // ✅ marcar bit de uso en READ
+			// 🟢 CON CACHÉ
+			if globals.ConfigCPU.CacheEntradas > 0 {
+				if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
+					// ✅ HIT
+					entrada.Usada = true
+					fin := offset + tamanio
+					if fin > len(entrada.Contenido) {
+						fin = len(entrada.Contenido)
+					}
+					valor := string(entrada.Contenido[offset:fin])
+					logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER (cache) - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
 
-				// ✅ Leer desde el contenido real
-				offset := direccionLogica % globals.ConfigCPU.PageSize
-				fin := offset + tamanio
-				if fin > len(entrada.Contenido) {
-					fin = len(entrada.Contenido) // evitar panic por fuera de rango
+				} else {
+					// ❌ MISS → GET página completa y guardar en caché
+					body := map[string]interface{}{
+						"pid":              pcb.PID,
+						"direccion_fisica": (direccionFisica / globals.ConfigCPU.PageSize) * globals.ConfigCPU.PageSize,
+					}
+					jsonBody, _ := json.Marshal(body)
+					url := fmt.Sprintf("http://%s:%d/pagina_completa", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
+					resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonBody))
+					if err != nil {
+						logger.Logger.Error("Error al hacer POST a /pagina_completa", "error", err)
+						break
+					}
+					defer resp.Body.Close()
+
+					var resultado struct {
+						Contenido string `json:"contenido"`
+					}
+					if err := json.NewDecoder(resp.Body).Decode(&resultado); err != nil {
+						logger.Logger.Error("Error al decodificar respuesta de /pagina_completa", "error", err)
+						break
+					}
+
+					utils.CacheGlobal.Agregar(
+						pcb.PID,
+						numPagina,
+						direccionFisica/globals.ConfigCPU.PageSize,
+						[]byte(resultado.Contenido),
+						false,
+					)
+
+					// Leer desde entrada agregada
+					contenidoBytes := []byte(resultado.Contenido)
+					fin := offset + tamanio
+					if offset >= len(contenidoBytes) {
+						logger.Logger.Error("READ fuera de rango", "offset", offset, "len", len(contenidoBytes))
+					} else {
+						if fin > len(contenidoBytes) {
+							fin = len(contenidoBytes)
+						}
+						valor := string(contenidoBytes[offset:fin])
+						logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER (memoria) - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
+					}
 				}
-
-				valor := string(entrada.Contenido[offset:fin])
-				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER (cache) - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
-
 			} else {
-
-				// ⚠️ Cache Miss → traer contenido real desde Memoria
-				pagina := direccionFisica / globals.ConfigCPU.PageSize
-				urlPagina := fmt.Sprintf("%s/pagina_completa?pid=%d&pagina=%d", memoriaURL, pcb.PID, pagina)
-
-				resp, err := http.Get(urlPagina)
+				// 🔴 SIN CACHÉ → POST a /lectura
+				body := map[string]interface{}{
+					"pid":       pcb.PID,
+					"direccion": direccionFisica,
+					"tamanio":   tamanio,
+				}
+				jsonBody, _ := json.Marshal(body)
+				url := fmt.Sprintf("http://%s:%d/lectura", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
+				resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonBody))
 				if err != nil {
-					logger.Logger.Error("Error al hacer GET /pagina_completa", "error", err)
+					logger.Logger.Error("Error al hacer POST a /lectura", "error", err)
 					break
 				}
 				defer resp.Body.Close()
 
 				var resultado struct {
-					Contenido string `json:"contenido"`
+					Valor string `json:"valor"`
 				}
-				json.NewDecoder(resp.Body).Decode(&resultado)
-
-				// Guardar en caché
-				utils.CacheGlobal.Agregar(
-					pcb.PID,
-					pagina,
-					pagina, // Marco = página (por ahora mantenelo así, se puede refinar)
-					[]byte(resultado.Contenido),
-					false,
-				)
-
-				// Leer desde la entrada que acabamos de agregar
-				offset := direccionLogica % globals.ConfigCPU.PageSize
-				fin := offset + tamanio
-				if fin > len(resultado.Contenido) {
-					fin = len(resultado.Contenido)
+				if err := json.NewDecoder(resp.Body).Decode(&resultado); err != nil {
+					logger.Logger.Error("Error al decodificar respuesta de /lectura", "error", err)
+					break
 				}
-				valor := resultado.Contenido[offset:fin]
 
-				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER (memoria) - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
-
+				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, resultado.Valor))
 			}
 
 			pcb.PC++
@@ -374,12 +407,12 @@ func ejecutarPCB(pcb *utils.PCB) {
 
 			if err != nil {
 				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
-				pcb.PC++ // ✅ aumentar PC incluso si falla (el proceso va a EXIT igual)
+				pcb.PC++ //  aumentar PC incluso si falla (el proceso va a EXIT igual)
 				notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
 				return
 			}
 
-			pcb.PC++ // ✅ importante: sumarle uno si salió bien
+			pcb.PC++ // sumarle uno si salió bien
 			notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
 			return
 

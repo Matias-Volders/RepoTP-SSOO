@@ -54,7 +54,7 @@ func (t *TLB) Buscar(pid int, pagina int) (int, bool) {
 			return entrada.Marco, true
 		}
 	}
-	logger.Logger.Info(fmt.Sprintf("PID: %d - TLB MISS - Pagina: %d", pid, pagina))
+
 	return -1, false
 }
 
@@ -112,7 +112,7 @@ func (t *TLB) Agregar(pid int, pagina int, marco int) {
 	}
 
 	t.entradas.PushBack(nueva)
-	logger.Logger.Info(fmt.Sprintf("TLB ADD - PID: %d Página: %d Marco: %d", pid, pagina, marco))
+
 }
 
 func (t *TLB) LimpiarPorPID(pid int) {

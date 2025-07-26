@@ -200,7 +200,7 @@ func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
 	if e.Modificada {
 		direccionFisica := e.Marco * globals.ConfigCPU.PageSize //
 
-		// ✅ Eliminar padding de ceros al final
+		// Eliminar padding de ceros al final
 		contenidoReal := bytes.Trim(e.Contenido, "\x00")
 
 		body := map[string]interface{}{
