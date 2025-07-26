@@ -1633,8 +1633,8 @@ func iniciarTimerSuspension(p *PCB) {
 
 					go NotificarSuspensionAMemoria(pcb)
 
-					go VerificarAdmisiones()
-
+					//go VerificarAdmisiones()
+					VerificarAdmisiones()
 					return
 				}
 			}
