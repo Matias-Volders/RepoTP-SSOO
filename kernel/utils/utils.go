@@ -1687,6 +1687,7 @@ func VerificarAdmisiones() {
 	}
 
 	muColaNew.Lock()
+	muColaSuspReady.Lock()
 	//if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible(ColaNew[0].Tamanio) {
 	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 {
 		if len(CanalNew) == 0 {
@@ -1696,6 +1697,7 @@ func VerificarAdmisiones() {
 			log.Println(" CanalNew ya tenía señal pendiente")
 		}
 	}
+	muColaSuspReady.Unlock()
 	muColaNew.Unlock()
 }
 
