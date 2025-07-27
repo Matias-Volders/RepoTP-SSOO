@@ -7,9 +7,15 @@ type Config struct {
 	PuertoKernel int    `json:"puerto_kernel"`
 	LogLevel     string `json:"log_level"`
 }
+type PeticionIO struct {
+	PID         int    `json:"pid"`
+	Dispositivo string `json:"dispositivo"`
+	Tiempo      int    `json:"tiempo"`
+}
 
 // Variable global
 var ConfigGlobal *Config
 var NombreDispositivo string
+var PeticionActual PeticionIO
 
 //var logger *log.Logger

@@ -8,10 +8,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/sisoputnfrba/tp-golang/io/globals"
 )
+
+var MuProcesoActual sync.Mutex
+var MuAceptarProceso sync.Mutex
 
 func CargarConfig(path string) *globals.Config {
 	file, err := os.Open(path)
@@ -71,7 +75,13 @@ func NotificarFinIO(pid int, dispositivo string, ip string, puerto int) {
 		log.Printf("Error notificando al Kernel: %v", err)
 		return
 	}
-
+	MuProcesoActual.Lock()
+	globals.PeticionActual = globals.PeticionIO{
+		PID:         0,
+		Dispositivo: "",
+		Tiempo:      0,
+	}
+	MuProcesoActual.Unlock()
 	defer resp.Body.Close()
 	//Este print puede llegar a aparecer luego de que "comience" otro pedido de IO, pero eso es porque lo hace apenas resive el post de /io_finalizado
 	log.Printf("📤 Notificación enviada al Kernel para PID %d (IO: %s)", pid, dispositivo)
@@ -84,7 +94,7 @@ func EsperarSenales(dispositivo string, ip string, puerto int) {
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 	fmt.Print("ENtre al sign222222")
 	sig := <-sigs
-
+	MuAceptarProceso.Lock()
 	log.Printf("Señal recibida: %s. Notificando al Kernel y cerrando IO...", sig)
 	Logger.Info(fmt.Sprintf("Señal recibida: %s. Notificando al Kernel y cerrando IO...", sig))
 	log.Printf("📤 Enviando cierre del dispositivo IO [%s] al Kernel...", dispositivo) // ✅ Agregado
@@ -93,10 +103,22 @@ func EsperarSenales(dispositivo string, ip string, puerto int) {
 		"io":     dispositivo,
 		"ip":     ip,
 		"puerto": puerto,
+		"pid":    globals.PeticionActual.PID,
+		"tiempo": globals.PeticionActual.Tiempo,
+	}
+
+	if globals.PeticionActual.Tiempo != 0 {
+		log.Printf("✅ ## PID: %d - Fin de IO (Por muerte IO)", globals.PeticionActual.PID)
+		Logger.Info(fmt.Sprintf("## PID: %d - Fin de IO", globals.PeticionActual.PID))
+		NotificarFinIO(globals.PeticionActual.PID, dispositivo, ip, puerto)
 	}
 	jsonData, _ := json.Marshal(body)
 	url := fmt.Sprintf("http://%s:%d/io_muere", globals.ConfigGlobal.IPKernel, globals.ConfigGlobal.PuertoKernel)
-
-	http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		log.Printf("Error notificando al Kernel: %v", err)
+		//return
+	}
+	resp.Body.Close()
 	os.Exit(0)
 }

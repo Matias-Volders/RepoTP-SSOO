@@ -852,6 +852,8 @@ func MuerteIO(w http.ResponseWriter, r *http.Request) {
 		Dispositivo string `json:"io"`
 		IP          string `json:"ip"`
 		Puerto      int    `json:"puerto"`
+		PID         int    `json:"pid"`
+		Tiempo      int    `json:"tiempo"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
@@ -859,12 +861,20 @@ func MuerteIO(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	//Prueba:
-	fmt.Printf("El nombre es %s, el ip es %s y el puerto es %d", data.Dispositivo, data.IP, data.Puerto)
+	fmt.Printf("El nombre es %s, el ip es %s y el puerto es %d. \n", data.Dispositivo, data.IP, data.Puerto)
+	fmt.Printf("Del proceso que tenía el PID es: %d, el tiempo es: %d. \n", data.PID, data.Tiempo) //Prueba
 	muGlobalsIOSRegistrados.Lock()
 	for i := range globals.IOSRegistrados {
 		d := &globals.IOSRegistrados[i]
 		if d.Nombre == data.Dispositivo && d.IP == data.IP && d.Puerto == data.Puerto {
-			d.Semaforo <- struct{}{}
+			if data.Tiempo != 0 {
+				select {
+				case d.Semaforo <- struct{}{}: //En realidad lo hace primero desde IoFinalizadoHandler, así que debería pasar al default
+					log.Printf(" IO %d liberada correctamente", d.Puerto)
+				default:
+					log.Printf(" IO %d ya liberado por otra función", d.Puerto)
+				}
+			}
 			break
 		}
 	}
@@ -872,6 +882,7 @@ func MuerteIO(w http.ResponseWriter, r *http.Request) {
 	muGlobalsIOSRegistrados.Unlock()
 	fmt.Println("Los globals registrados son:", globals.IOSRegistrados)
 	log.Printf(" Recibido Muerte de IO para %s, %s, %d.", data.Dispositivo, data.IP, data.Puerto)
+	w.WriteHeader(http.StatusOK) //No estoy seguro de si es necesario o no
 }
 
 // -----------------------------------------------------------------------------
@@ -1096,7 +1107,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		// El semáforo ya está tomado
 		go EnviarIO(datos.Dispositivo, datos.PID, datos.Tiempo, disp)
 		// Loguear el motivo del bloqueo
-		log.Printf("Proceso PID %d bloqueado por IO %s", datos.PID, datos.Dispositivo)
+		log.Printf("Proceso PID %d bloqueado por dispositivo %s, especificamente %d", datos.PID, datos.Dispositivo, disp.Puerto)
 		LogBloqueoIO(proceso.PID, datos.Dispositivo)
 		ip := datos.CPU
 		puerto, _ := strconv.Atoi(datos.Puerto)

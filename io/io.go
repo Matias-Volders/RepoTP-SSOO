@@ -29,7 +29,7 @@ var (
 	esperandoIO = make(chan struct{}, 1)
 )
 
-// Get preferred outbound ip of this machine //Prueba
+// Get preferred outbound ip of this machine
 func GetOutboundIP() net.IP {
 	conn, err := net.Dial("udp", "8.8.8.8:80")
 	if err != nil {
@@ -43,6 +43,7 @@ func GetOutboundIP() net.IP {
 }
 
 func manejarOperacionIO(w http.ResponseWriter, r *http.Request) {
+	utils.MuAceptarProceso.Lock()
 	var req PeticionIO
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "JSON inválido", http.StatusBadRequest)
@@ -50,6 +51,7 @@ func manejarOperacionIO(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf(" Pedido de IO recibido - PID: %d, Tiempo: %d", req.PID, req.Tiempo)
 	colaIO = append(colaIO, req)
+	utils.MuAceptarProceso.Unlock()
 	select {
 	case esperandoIO <- struct{}{}:
 	default:
@@ -65,7 +67,13 @@ func iniciarProcesamientoIO() {
 		colaIO = colaIO[1:]
 		log.Printf(" ## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo)
 		utils.Logger.Info(fmt.Sprintf("## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo))
-
+		utils.MuProcesoActual.Lock()
+		globals.PeticionActual = globals.PeticionIO{
+			PID:         actual.PID,
+			Dispositivo: globals.NombreDispositivo,
+			Tiempo:      actual.Tiempo,
+		}
+		utils.MuProcesoActual.Unlock()
 		// Simulamos el IO bloqueante con Sleep
 		time.Sleep(time.Duration(actual.Tiempo) * time.Millisecond)
 
@@ -97,10 +105,9 @@ func main() {
 	http.HandleFunc("/handshake", manejarHandshake)
 	http.HandleFunc("/io", manejarOperacionIO)
 
-	ipdelamaquina := GetOutboundIP() //Prueba
+	ipdelamaquina := GetOutboundIP()
 	ipcomostring := ipdelamaquina.String()
-	fmt.Println("Segun esto, el ip es:", ipdelamaquina) //Prueba
-	fmt.Println("Segun esto, el ip como string es:", ipcomostring)
+	fmt.Println("El ip como string es:", ipcomostring)
 	globals.ConfigGlobal.IpIO = ipcomostring
 	globals.ConfigGlobal.PuertoIO += instanciaIONum
 
