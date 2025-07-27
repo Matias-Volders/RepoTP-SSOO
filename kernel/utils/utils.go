@@ -1623,6 +1623,7 @@ func iniciarTimerSuspension(p *PCB) {
 	if p.CancelarSuspension == nil {
 		p.CancelarSuspension = make(chan struct{})
 	}
+	cancelar := p.CancelarSuspension
 	muCancelarSuspension.Unlock()
 
 	go func() {
@@ -1671,7 +1672,7 @@ func iniciarTimerSuspension(p *PCB) {
 
 			muColaBlocked.Unlock()
 
-		case <-p.CancelarSuspension:
+		case <-cancelar:
 			// El IO terminó antes → no suspender
 			log.Printf(" Timer de suspensión cancelado para PID %d", p.PID)
 			timer.Stop()
