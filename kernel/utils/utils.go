@@ -647,33 +647,50 @@ func planificarSJF() {
 	fmt.Printf("PASE EL CANALLLLLLLLLLLLLLLLLLLLLLLLLL 2")
 
 	dispatched := false
-	var clave string
+	//var clave string
 	for id, cpu := range globals.CPUsConectadas {
 		clave := fmt.Sprintf("%s:%d", cpu.IP, cpu.Puerto)
-
 		// 🔁 Intentar usar la CPU mediante semáforo
-		select {
-		case <-globals.EstadoCPUs[clave]:
-			fmt.Printf(" CPU %s libre - Intentando despachar\n", clave)
+		muProcesosEnEjecucion.Lock()
+		_, enUso := ProcesosEnEjecucion[clave]
+		muProcesosEnEjecucion.Unlock()
 
-			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
-				//muProcesosEnEjecucion.Lock()
-				//ProcesosEnEjecucion[clave] = proceso
-				//muProcesosEnEjecucion.Unlock()
-				//muCambiarEstado.Lock()
-				//proceso.CambiarEstado("RUNNING")
-				//muCambiarEstado.Unlock()
-				log.Printf(" [SJF] PID %d despachado a %s (%s:%d) con estimación %.2f", proceso.PID, id, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
-				dispatched = true
-			} else {
-				// Si falló, devolver token de la CPU
-				globals.EstadoCPUs[clave] <- struct{}{}
-			}
-		default:
+		if enUso {
 			fmt.Printf("⛔ CPU %s ocupada\n", clave)
 			continue
 		}
 
+		fmt.Printf(" ✅ CPU %s libre - Intentando despachar\n", clave)
+
+		if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
+			log.Printf(" [SJF] PID %d despachado a %s (%s:%d) con estimación %.2f", proceso.PID, id, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
+			dispatched = true
+		}
+		/*
+			select {
+			case <-globals.EstadoCPUs[clave]:
+
+				fmt.Printf(" CPU %s libre - Intentando despachar\n", clave)
+
+				if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
+					//muProcesosEnEjecucion.Lock()
+					//ProcesosEnEjecucion[clave] = proceso
+					//muProcesosEnEjecucion.Unlock()
+					//muCambiarEstado.Lock()
+					//proceso.CambiarEstado("RUNNING")
+					//muCambiarEstado.Unlock()
+					log.Printf(" [SJF] PID %d despachado a %s (%s:%d) con estimación %.2f", proceso.PID, id, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
+					dispatched = true
+				} else {
+					// Si falló, devolver token de la CPU
+					fmt.Printf("NNNNNNNNNNNNNNNN")
+					globals.EstadoCPUs[clave] <- struct{}{}
+				}
+			default:
+				fmt.Printf("⛔ CPU %s ocupada\n", clave)
+				continue
+			}
+		*/
 		if dispatched {
 			break
 		}
@@ -684,8 +701,8 @@ func planificarSJF() {
 		muColaReady.Lock()
 		ColaReady = append([]*PCB{proceso}, ColaReady...)
 		muColaReady.Unlock()
-		LiberarCPU(clave)
-		//CPUsDisponibles <- struct{}{} // Devolver token global
+		//LiberarCPU(clave)
+		CPUsDisponibles <- struct{}{} // Devolver token global
 	}
 }
 
