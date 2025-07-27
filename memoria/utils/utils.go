@@ -26,6 +26,14 @@ var EspacioUsuario []byte
 var processMemoryMap = make(map[int]*ProcesoMemoria)
 
 // =============================
+// SEMAFOROS MUTEX
+// =============================
+
+//var muProcessMemoryMap sync.Mutex
+//var muEspacioUsuario sync.Mutex
+//var muInstruccionesPorProceso sync.Mutex
+
+// =============================
 // ESTRUCTURAS
 // =============================
 

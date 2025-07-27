@@ -27,26 +27,26 @@ func CrearProcesoInicial(args []string) {
 		log.Fatal(" Se requieren 2 argumentos: [archivo_pseudocodigo] [tamanio_proceso]")
 	}
 
-	// 📌 Parsear argumentos
+	// Parsear argumentos
 	archivoRelativo := args[1]
 	tamanio, err := strconv.Atoi(args[2])
 	if err != nil {
 		log.Fatalf("error creando proceso")
 	}
 
-	// 📌 Obtener ruta absoluta del archivo
+	// Obtener ruta absoluta del archivo
 	archivoAbs, err := filepath.Abs(archivoRelativo)
 	if err != nil {
 		log.Fatalf(" No se pudo obtener la ruta absoluta del archivo: %v", err)
 	}
 
-	// 📌 Crear PCB con estado NEW
+	// Crear PCB con estado NEW
 	pid := ObtenerSiguientePID() // Según consigna: PID inicial 10 (o el que uses como base)
 	proceso := CrearPCB(pid, "NEW")
 	proceso.Tamanio = tamanio
 	proceso.Archivo = archivoAbs
 
-	// 📌 Agregar a la Cola NEW
+	// Agregar a la Cola NEW
 	muColaNew.Lock()
 	estabaVacia := len(ColaNew) == 0
 	ColaNew = append(ColaNew, proceso)
@@ -56,7 +56,7 @@ func CrearProcesoInicial(args []string) {
 		CanalNew <- struct{}{}
 	}
 
-	// 📌 Loguear creación
+	// Loguear creación
 	LogCreacionProceso(pid)
 	log.Printf(" Proceso inicial agregado a NEW: %+v", proceso)
 }
@@ -127,11 +127,6 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 
 		clave := fmt.Sprintf("%s:%d", datos.IP, datos.Puerto)
 		LiberarCPU(clave)
-		/*CPUsDisponibles <- struct{}{}
-
-		clave := fmt.Sprintf("%s:%d", datos.IP, datos.Puerto)
-		globals.EstadoCPUs[clave] = make(chan struct{}, 1)
-		globals.EstadoCPUs[clave] <- struct{}{} // la CPU está libre*/
 
 	case "IO":
 		nuevaIO := globals.DispositivoIO{
@@ -166,9 +161,17 @@ func IniciarProcesoHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	nuevoProceso := CrearPCB(len(ColaNew)+1, "NEW")
-	nuevoProceso.Tamanio = datos.Tamanio
+	/*
+		nuevoProceso := CrearPCB(len(ColaNew)+1, "NEW")
+		nuevoProceso.Tamanio = datos.Tamanio
+		muColaNew.Lock()
+		ColaNew = append(ColaNew, nuevoProceso)
+		muColaNew.Unlock()
+	*/
 	muColaNew.Lock()
+	pid := len(ColaNew) + 1
+	nuevoProceso := CrearPCB(pid, "NEW")
+	nuevoProceso.Tamanio = datos.Tamanio
 	ColaNew = append(ColaNew, nuevoProceso)
 	muColaNew.Unlock()
 
@@ -242,11 +245,13 @@ var muColaNew sync.Mutex
 var muColaBlocked sync.Mutex
 var muColaSuspBlocked sync.Mutex
 var muColaSuspReady sync.Mutex
-var muNuevaCola sync.Mutex
+
+// var muNuevaCola sync.Mutex
 var muCambiarEstado sync.Mutex
 var CanalPrueba = make(chan struct{}, 100)
 
 var muGlobalsIOSRegistrados sync.Mutex
+var muCancelarSuspension sync.Mutex
 
 //var muEstadoCPUs sync.Mutex
 
@@ -384,12 +389,18 @@ func planificarLargoFIFO() {
 }
 
 func planificarLargoPMCP() {
-	if len(ColaSuspReady) > 0 {
+	muColaSuspReady.Lock()
+	haySuspReady := len(ColaSuspReady) > 0
+	muColaSuspReady.Unlock()
+	if haySuspReady {
 		fmt.Println(" No se puede admitir de NEW: hay procesos en SUSP READY")
 		return
 	}
 
-	if len(ColaNew) == 0 {
+	muColaNew.Lock()
+	colaNewVacia := len(ColaNew) == 0
+	muColaNew.Unlock()
+	if colaNewVacia {
 		fmt.Println(" Cola NEW vacía, nada que planificar")
 		return
 	}
@@ -487,6 +498,9 @@ func DespacharProcesoACPU(pcb *PCB, ip string, puerto int) bool {
 	defer resp.Body.Close()
 
 	log.Printf("Proceso PID %d despachado a CPU %s:%d", pcb.PID, ip, puerto)
+	muCambiarEstado.Lock()
+	pcb.CambiarEstado("RUNNING")
+	muCambiarEstado.Unlock()
 	return true
 }
 
@@ -503,34 +517,35 @@ func PlanificadorCortoPlazo() {
 		switch globals.ConfigGlobal.SchedulerAlgorithm {
 		case "FIFO":
 			fmt.Println(" Entrando a planificarFIFO desde Corto Plazo") // VERIFICACIÓN
-			/*go*/ planificarFIFO()
+			go planificarFIFO()
 		case "SJF":
-			/*go*/ planificarSJF()
+			go planificarSJF()
 		case "SRT":
-			/*go*/ planificarSRT()
+			go planificarSRT()
 		default:
 			log.Printf("Algoritmo desconocido en config: %s", globals.ConfigGlobal.SchedulerAlgorithm)
 		}
 	}
 }
 
-//var muPlanificador sync.Mutex
+//var muPlanificadorCorto sync.Mutex
 
 func planificarFIFO() {
+	//muPlanificadorCorto.Lock()
+	//defer muPlanificadorCorto.Unlock()
 	fmt.Println("\nIniciando planificarFIFO")
 
 	var proceso *PCB
 
 	// Elegir proceso READY (ya se sabe que hay al menos uno, porque CanalReady despertó)
 	fmt.Printf(" ColaReady LEN antes de elegir: %d\n", len(ColaReady))
-	muNuevaCola.Lock()
+	//muNuevaCola.Lock()
 	nuevaCola := []*PCB{}
-	muNuevaCola.Unlock()
+	//muNuevaCola.Unlock()
+	muColaReady.Lock()
 	for len(ColaReady) > 0 {
-		muColaReady.Lock()
 		candidato := ColaReady[0]
 		ColaReady = ColaReady[1:]
-		muColaReady.Unlock()
 		fmt.Printf("🔎 Inspeccionando PID=%d Estado=%s\n", candidato.PID, candidato.EstadoActual)
 		muCambiarEstado.Lock()
 		if candidato.EstadoActual == "READY" {
@@ -540,13 +555,12 @@ func planificarFIFO() {
 			break
 		}
 		muCambiarEstado.Unlock()
-		muNuevaCola.Lock()
+		//muNuevaCola.Lock()
 		nuevaCola = append(nuevaCola, candidato)
-		muNuevaCola.Unlock()
+		//muNuevaCola.Unlock()
 
 		fmt.Printf("DESCARTADO PID=%d en estado %s\n", candidato.PID, candidato.EstadoActual)
 	}
-	muColaReady.Lock()
 	ColaReady = append(nuevaCola, ColaReady...)
 	muColaReady.Unlock()
 
@@ -574,13 +588,13 @@ func planificarFIFO() {
 
 		fmt.Printf(" CPU LIBRE - Intentando despachar\n")
 		if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
-			muProcesosEnEjecucion.Lock()
-			ProcesosEnEjecucion[clave] = proceso
-			muProcesosEnEjecucion.Unlock()
+			//muProcesosEnEjecucion.Lock()
+			//ProcesosEnEjecucion[clave] = proceso
+			//muProcesosEnEjecucion.Unlock()
 
-			muCambiarEstado.Lock()
-			proceso.CambiarEstado("RUNNING")
-			muCambiarEstado.Unlock()
+			//muCambiarEstado.Lock()
+			//proceso.CambiarEstado("RUNNING")
+			//muCambiarEstado.Unlock()
 			log.Printf(" Proceso PID %d despachado a %s (%s:%d)", proceso.PID, id, cpu.IP, cpu.Puerto)
 			dispatched = true
 		}
@@ -599,6 +613,8 @@ func planificarFIFO() {
 }
 
 func planificarSJF() {
+	//muPlanificadorCorto.Lock()
+	//defer muPlanificadorCorto.Unlock()
 	fmt.Println("\nIniciando planificarSJF")
 
 	var proceso *PCB
@@ -641,12 +657,12 @@ func planificarSJF() {
 			fmt.Printf(" CPU %s libre - Intentando despachar\n", clave)
 
 			if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
-				muProcesosEnEjecucion.Lock()
-				ProcesosEnEjecucion[clave] = proceso
-				muProcesosEnEjecucion.Unlock()
-				muCambiarEstado.Lock()
-				proceso.CambiarEstado("RUNNING")
-				muCambiarEstado.Unlock()
+				//muProcesosEnEjecucion.Lock()
+				//ProcesosEnEjecucion[clave] = proceso
+				//muProcesosEnEjecucion.Unlock()
+				//muCambiarEstado.Lock()
+				//proceso.CambiarEstado("RUNNING")
+				//muCambiarEstado.Unlock()
 				log.Printf(" [SJF] PID %d despachado a %s (%s:%d) con estimación %.2f", proceso.PID, id, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
 				dispatched = true
 			} else {
@@ -674,6 +690,8 @@ func planificarSJF() {
 }
 
 func planificarSRT() {
+	//muPlanificadorCorto.Lock()
+	//defer muPlanificadorCorto.Unlock()
 	fmt.Println("\nIniciando planificarSRT")
 
 	// Chequear si hay que desalojar algún proceso
@@ -719,15 +737,15 @@ func seleccionarSJF(cola []*PCB) *PCB {
 	return elegido
 }
 func removerDeCola(cola []*PCB, objetivo *PCB) []*PCB {
-	muNuevaCola.Lock()
+	//muNuevaCola.Lock()
 	nuevaCola := []*PCB{}
-	muNuevaCola.Unlock()
+	//muNuevaCola.Unlock()
 	for _, p := range cola {
 
 		if p != objetivo {
-			muNuevaCola.Lock()
+			//muNuevaCola.Lock()
 			nuevaCola = append(nuevaCola, p)
-			muNuevaCola.Unlock() //LINEA HASTA LA QUE LLEGUE PONIENDO MUTEX
+			//muNuevaCola.Unlock() //LINEA HASTA LA QUE LLEGUE PONIENDO MUTEX
 		}
 	}
 	return nuevaCola
@@ -1152,9 +1170,9 @@ func removerDeColaPorPID(cola []*PCB, pid int) []*PCB {
 	nuevaCola := []*PCB{}
 	for _, p := range cola {
 		if p.PID != pid {
-			muNuevaCola.Lock()
+			//muNuevaCola.Lock()
 			nuevaCola = append(nuevaCola, p)
-			muNuevaCola.Unlock()
+			//muNuevaCola.Unlock()
 		}
 	}
 	return nuevaCola
@@ -1563,11 +1581,12 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			LogFinIO(p.PID)
 
 			// Cancelar timer de suspensión si estaba corriendo
+			muCancelarSuspension.Lock()
 			if p.CancelarSuspension != nil {
 				close(p.CancelarSuspension)
 				p.CancelarSuspension = nil
 			}
-
+			muCancelarSuspension.Unlock()
 			select {
 			case CanalReady <- struct{}{}:
 				// Aviso si estaba vacío
@@ -1589,9 +1608,11 @@ func iniciarTimerSuspension(p *PCB) {
 	timer := time.NewTimer(duracion)
 
 	// Creamos el canal de cancelación si no existe
+	muCancelarSuspension.Lock()
 	if p.CancelarSuspension == nil {
 		p.CancelarSuspension = make(chan struct{})
 	}
+	muCancelarSuspension.Unlock()
 
 	go func() {
 
@@ -1613,7 +1634,6 @@ func iniciarTimerSuspension(p *PCB) {
 						fmt.Printf("Pero el estado es: %s\n", estado)
 					}
 				}
-				
 				if pcb.PID == p.PID && estado == "BLOCKED" {
 					// Sacar de BLOCKED
 					ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
@@ -1632,8 +1652,8 @@ func iniciarTimerSuspension(p *PCB) {
 
 					go NotificarSuspensionAMemoria(pcb)
 
-					//go VerificarAdmisiones()
-					VerificarAdmisiones()
+					go VerificarAdmisiones()
+					//VerificarAdmisiones()
 					return
 				}
 			}
@@ -1688,9 +1708,9 @@ func VerificarAdmisiones() {
 			}
 		}
 	}
-
-	muColaNew.Lock()
 	muColaSuspReady.Lock()
+	muColaNew.Lock()
+	//muColaSuspReady.Lock()
 	//if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible(ColaNew[0].Tamanio) {
 	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 {
 		if len(CanalNew) == 0 {
@@ -1700,8 +1720,9 @@ func VerificarAdmisiones() {
 			log.Println(" CanalNew ya tenía señal pendiente")
 		}
 	}
-	muColaSuspReady.Unlock()
+	//muColaSuspReady.Unlock()
 	muColaNew.Unlock()
+	muColaSuspReady.Unlock()
 }
 
 func HayMemoriaDisponible(tamanio int) bool {
