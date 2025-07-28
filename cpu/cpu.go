@@ -83,19 +83,19 @@ type DumpMemoryRequest struct {
 // kernelURL debería ser una variable global o pasada como parámetro
 func syscallDUMP(pid int, kernelURL string) error {
 	url := fmt.Sprintf("%s/syscall/DUMP_MEMORY", kernelURL)
-
+	fmt.Printf("ni bien entra")
 	body := DumpMemoryRequest{PID: pid}
 	jsonBody, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("error al serializar JSON: %w", err)
 	}
-
+	fmt.Printf("kkkkkkkkkkkkkkkkkkkkkkkkkkkkkk")
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonBody))
 	if err != nil {
 		return fmt.Errorf("error al enviar syscall DUMP_MEMORY al Kernel: %w", err)
 	}
 	defer resp.Body.Close()
-
+	fmt.Printf("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("kernel devolvió código HTTP inesperado: %d", resp.StatusCode)
 	}
@@ -156,7 +156,22 @@ func ejecutarPCB(pcb *utils.PCB) {
 		fmt.Printf("Ejecutando instrucción para PID %d: %s\n", pcb.PID, instr.Nombre)
 
 		switch instr.Nombre {
+		case "DUMP_MEMORY":
+			logger.Logger.Info("Solicitó syscall: DUMP_MEMORY", "pid", pcb.PID)
+			fmt.Printf("antes syscall")
+			//err := syscallDUMP(pcb.PID, kernelURL) //Prueba de comentar esto por doble llamado de syscall
+			duracion := int(time.Since(start).Milliseconds())
+			fmt.Printf("dsps syscall")
+			/*if err != nil {
+				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
+				pcb.PC++ //  aumentar PC incluso si falla (el proceso va a EXIT igual)
+				notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
+				return
+			}*/
 
+			pcb.PC++ // sumarle uno si salió bien
+			notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
+			return
 		case "NO_OP", "NOOP":
 			logger.Debugf("Ejecutando NO_OP")
 
@@ -398,22 +413,6 @@ func ejecutarPCB(pcb *utils.PCB) {
 			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil, duracion)
 			utils.TLBGlobal.LimpiarPorPID(pcb.PID)
 			utils.CacheGlobal.EliminarProceso(pcb.PID)
-			return
-		case "DUMP_MEMORY":
-			logger.Logger.Info("Solicitó syscall: DUMP_MEMORY", "pid", pcb.PID)
-
-			err := syscallDUMP(pcb.PID, kernelURL)
-			duracion := int(time.Since(start).Milliseconds())
-
-			if err != nil {
-				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
-				pcb.PC++ //  aumentar PC incluso si falla (el proceso va a EXIT igual)
-				notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
-				return
-			}
-
-			pcb.PC++ // sumarle uno si salió bien
-			notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
 			return
 
 		case "I/O", "IO":
