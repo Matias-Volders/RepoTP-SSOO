@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/sisoputnfrba/tp-golang/io/globals"
@@ -27,6 +28,8 @@ var (
 	//procesando  bool
 	//tickIO      = time.NewTicker(10 * time.Millisecond)
 	esperandoIO = make(chan struct{}, 1)
+	MuColaIO    sync.Mutex
+	MuPeticion  sync.Mutex
 )
 
 // Get preferred outbound ip of this machine
@@ -42,6 +45,7 @@ func GetOutboundIP() net.IP {
 	return localAddr.IP
 }
 
+/*
 func manejarOperacionIO(w http.ResponseWriter, r *http.Request) {
 	utils.MuAceptarProceso.Lock()
 	var req PeticionIO
@@ -58,15 +62,67 @@ func manejarOperacionIO(w http.ResponseWriter, r *http.Request) {
 	}
 	iniciarProcesamientoIO()
 	w.WriteHeader(http.StatusOK)
+}*/
+
+func manejarOperacionIO(w http.ResponseWriter, r *http.Request) {
+	var req PeticionIO
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+	log.Printf(" Pedido de IO recibido - PID: %d, Tiempo: %d", req.PID, req.Tiempo)
+
+	MuColaIO.Lock()
+	colaIO = append(colaIO, req)
+	MuColaIO.Unlock()
+
+	select {
+	case esperandoIO <- struct{}{}:
+	default:
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
-func iniciarProcesamientoIO() {
-	go func() {
+/*
+	func iniciarProcesamientoIO() {
+		go func() {
 
+			actual := colaIO[0]
+			colaIO = colaIO[1:]
+			log.Printf(" ## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo)
+			utils.Logger.Info(fmt.Sprintf("## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo))
+			utils.MuProcesoActual.Lock()
+			globals.PeticionActual = globals.PeticionIO{
+				PID:         actual.PID,
+				Dispositivo: globals.NombreDispositivo,
+				Tiempo:      actual.Tiempo,
+			}
+			utils.MuProcesoActual.Unlock()
+			// Simulamos el IO bloqueante con Sleep
+			time.Sleep(time.Duration(actual.Tiempo) * time.Millisecond)
+
+			log.Printf(" ## PID: %d - Fin de IO", actual.PID)
+			utils.Logger.Info(fmt.Sprintf("## PID: %d - Fin de IO", actual.PID))
+			utils.NotificarFinIO(actual.PID, globals.NombreDispositivo, globals.ConfigGlobal.IpIO, globals.ConfigGlobal.PuertoIO)
+
+		}()
+	}
+*/
+func procesadorCentralIO() {
+	for {
+		<-esperandoIO
+		MuColaIO.Lock()
+		if len(colaIO) == 0 {
+			MuColaIO.Unlock()
+			continue
+		}
 		actual := colaIO[0]
 		colaIO = colaIO[1:]
+		MuColaIO.Unlock()
+
 		log.Printf(" ## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo)
 		utils.Logger.Info(fmt.Sprintf("## PID: %d - Inicio de IO - Tiempo: %d", actual.PID, actual.Tiempo))
+
 		utils.MuProcesoActual.Lock()
 		globals.PeticionActual = globals.PeticionIO{
 			PID:         actual.PID,
@@ -74,14 +130,13 @@ func iniciarProcesamientoIO() {
 			Tiempo:      actual.Tiempo,
 		}
 		utils.MuProcesoActual.Unlock()
-		// Simulamos el IO bloqueante con Sleep
+
 		time.Sleep(time.Duration(actual.Tiempo) * time.Millisecond)
 
 		log.Printf(" ## PID: %d - Fin de IO", actual.PID)
 		utils.Logger.Info(fmt.Sprintf("## PID: %d - Fin de IO", actual.PID))
 		utils.NotificarFinIO(actual.PID, globals.NombreDispositivo, globals.ConfigGlobal.IpIO, globals.ConfigGlobal.PuertoIO)
-
-	}()
+	}
 }
 
 func manejarHandshake(w http.ResponseWriter, r *http.Request) {
@@ -123,5 +178,6 @@ func main() {
 	go utils.EsperarSenales(nombreIO, ipcomostring, globals.ConfigGlobal.PuertoIO)
 	puertoAEscuchar := fmt.Sprintf(":%d", globals.ConfigGlobal.PuertoIO)
 	log.Printf("IO [%s] escuchando en %s...\n", nombreIO, puertoAEscuchar)
+	go procesadorCentralIO()
 	log.Fatal(http.ListenAndServe(puertoAEscuchar, nil))
 }
