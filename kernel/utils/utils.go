@@ -405,6 +405,7 @@ func planificarLargoPMCP() {
 		return
 	}
 
+	time.Sleep(5000 * time.Millisecond)
 	for {
 		muColaNew.Lock()
 		menor := seleccionarPMCP(ColaNew)
@@ -755,15 +756,10 @@ func seleccionarSJF(cola []*PCB) *PCB {
 	return elegido
 }
 func removerDeCola(cola []*PCB, objetivo *PCB) []*PCB {
-	//muNuevaCola.Lock()
 	nuevaCola := []*PCB{}
-	//muNuevaCola.Unlock()
 	for _, p := range cola {
-
 		if p != objetivo {
-			//muNuevaCola.Lock()
 			nuevaCola = append(nuevaCola, p)
-			//muNuevaCola.Unlock() //LINEA HASTA LA QUE LLEGUE PONIENDO MUTEX
 		}
 	}
 	return nuevaCola
@@ -979,12 +975,9 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	puertoInt, _ := strconv.Atoi(datos.Puerto)
 	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 
-	fmt.Printf("antes del semaforo")
-	//muProcesosEnEjecucion.Lock()
+	muProcesosEnEjecucion.Lock()
 	proceso := ProcesosEnEjecucion[clave]
-	/*fmt.Printf("adentro del semaforo")
 	muProcesosEnEjecucion.Unlock()
-fmt.Printf("afuera del semaforo")*/
 
 	if globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
 		if datos.Motivo == "NOOP" || datos.Motivo == "NO_OP" {
@@ -1008,7 +1001,6 @@ fmt.Printf("afuera del semaforo")*/
 
 	switch datos.Motivo {
 	case "INTERRUPCION":
-		
 		log.Printf("🔁 Proceso PID %d fue interrumpido por desalojo. PC=%d", proceso.PID, datos.PC)
 
 		proceso.PC = datos.PC
@@ -1092,7 +1084,20 @@ fmt.Printf("afuera del semaforo")*/
 			ColaReady = removerDeColaPorPID(ColaReady, proceso.PID)
 			muColaReady.Unlock()
 			LiberarCPU(clave)
+			muColaReady.Lock()
+			if len(ColaReady) > 0 {
+				log.Printf(" Hay procesos en READY al terminar PID %d. Notificando planificador.", datos.PID)
+				select {
+				case CanalReady <- struct{}{}:
+					// Aviso si estaba vacío
+				default:
+					// No hago nada si ya estaba con señal pendiente
+				}
+			}
+			muColaReady.Unlock()
 
+			// 🌱 Intentar replanificar (ingresar procesos desde swap o new)
+			go VerificarAdmisiones()
 			return
 		}
 		LogSyscall(proceso.PID, "IO")
@@ -1535,30 +1540,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Solicitud inválida", http.StatusBadRequest)
 		return
 	}
-	/*log.Printf(" Recibido FIN de IO para PID %d", data.PID)
-	var liberado bool
 
-	// 1. Liberar semáforo correspondiente
-	muGlobalsIOSRegistrados.Lock()
-	for i := range globals.IOSRegistrados {
-		d := &globals.IOSRegistrados[i]
-		if d.Nombre == data.Dispositivo && d.IP == data.IP && d.Puerto == data.Puerto {
-			select {
-			case d.Semaforo <- struct{}{}:
-				log.Printf(" IO %s (%s:%d) liberada correctamente", d.Nombre, d.IP, d.Puerto)
-			default:
-				log.Printf(" IO %s (%s:%d) ya estaba libre (semaforo lleno)", d.Nombre, d.IP, d.Puerto)
-			}
-			liberado = true
-			break
-		}
-	}
-	muGlobalsIOSRegistrados.Unlock()
-
-	if !liberado {
-		log.Printf(" No se encontró IO coincidente para liberar: %s (%s:%d)", data.Dispositivo, data.IP, data.Puerto)
-	}
-	*/
 	muGlobalsIOSRegistrados.Lock()
 
 	for i := range globals.IOSRegistrados {
