@@ -896,7 +896,110 @@ func MuerteIO(w http.ResponseWriter, r *http.Request) {
 	muGlobalsIOSRegistrados.Unlock()
 	fmt.Println("Los globals registrados son:", globals.IOSRegistrados)
 	log.Printf(" Recibido Muerte de IO para %s, %s, %d.", data.Dispositivo, data.IP, data.Puerto)
+
+	if data.Tiempo != 0 {
+		// Ahora busca en colaBlocked y en colaSuspBlocked de manera similar a iofinalizado
+		// 1 Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
+		muColaBlocked.Lock()
+
+		for i, p := range ColaBlocked {
+			if p.PID == data.PID {
+
+				ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
+				muColaBlocked.Unlock()
+				//  Check importante
+				muCambiarEstado.Lock()
+				if p.EstadoActual == "EXIT" {
+					fmt.Printf(" Handler IO: PID %d ya está en EXIT, no se encola a EXIT.\n", p.PID)
+					w.WriteHeader(http.StatusOK)
+					muCambiarEstado.Unlock()
+					return
+				}
+				muCambiarEstado.Unlock()
+				muCambiarEstado.Lock()
+
+				p.CambiarEstado("EXIT")
+				muCambiarEstado.Unlock()
+
+				LogFinProceso(p.PID)
+				// Loguear métricas
+				metricas := make(map[string]struct{ Count, Time int })
+				for estado, count := range p.MetricasContador {
+					metricas[estado] = struct{ Count, Time int }{
+						Count: count,
+						Time:  p.MetricasTiempo[estado],
+					}
+				}
+
+				LogMetricasEstado(p.PID, metricas)
+				NotificarFinProcesoAMemoria(p.PID)
+				muColaReady.Lock()
+				ColaReady = removerDeColaPorPID(ColaReady, p.PID)
+				muColaReady.Unlock()
+				//LiberarCPU(clave) //Pruebo comentarlo
+
+				// Cancelar timer de suspensión si estaba corriendo
+				muCancelarSuspension.Lock()
+				if p.CancelarSuspension != nil {
+
+					close(p.CancelarSuspension)
+					p.CancelarSuspension = nil
+				}
+				muCancelarSuspension.Unlock()
+				select {
+				case CanalReady <- struct{}{}:
+					// Aviso si estaba vacío
+				default:
+					// No hago nada si ya estaba con señal pendiente
+				}
+
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+		}
+		muColaBlocked.Unlock()
+
+		// 2 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
+		muColaSuspBlocked.Lock()
+
+		for i, p := range ColaSuspBlocked {
+			if p.PID == data.PID {
+
+				ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
+				muColaSuspBlocked.Unlock()
+
+				muCambiarEstado.Lock()
+				p.CambiarEstado("EXIT")
+				muCambiarEstado.Unlock()
+				LogFinProceso(p.PID)
+				// Loguear métricas
+				metricas := make(map[string]struct{ Count, Time int })
+				for estado, count := range p.MetricasContador {
+					metricas[estado] = struct{ Count, Time int }{
+						Count: count,
+						Time:  p.MetricasTiempo[estado],
+					}
+				}
+				LogMetricasEstado(p.PID, metricas)
+				NotificarFinProcesoAMemoria(p.PID)
+				muColaReady.Lock()
+				ColaReady = removerDeColaPorPID(ColaReady, p.PID)
+				muColaReady.Unlock()
+				//LiberarCPU(clave) //Prueba comentar
+
+				//  Intentar traerlo a memoria
+				<-CanalPrueba
+				go VerificarAdmisiones()
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+		}
+		muColaSuspBlocked.Unlock()
+
+		log.Printf("PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
+	}
 	w.WriteHeader(http.StatusOK) //No estoy seguro de si es necesario o no
+
 }
 
 // -----------------------------------------------------------------------------
@@ -1557,33 +1660,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	muGlobalsIOSRegistrados.Unlock()
 	log.Printf(" Recibido FIN de IO para PID %d", data.PID)
 
-	// 1 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
-	muColaSuspBlocked.Lock()
-
-	for i, p := range ColaSuspBlocked {
-		if p.PID == data.PID {
-
-			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
-			muColaSuspBlocked.Unlock()
-			muCambiarEstado.Lock()
-			p.CambiarEstado("SUSP_READY")
-			muCambiarEstado.Unlock()
-
-			muColaSuspReady.Lock()
-			ColaSuspReady = append(ColaSuspReady, p)
-			muColaSuspReady.Unlock()
-
-			log.Printf(" PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
-
-			//  Intentar traerlo a memoria
-			<-CanalPrueba
-			go VerificarAdmisiones()
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-	}
-	muColaSuspBlocked.Unlock()
-	// 2 Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
+	// 1 Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
 	muColaBlocked.Lock()
 	for i, p := range ColaBlocked {
 		if p.PID == data.PID {
@@ -1624,6 +1701,37 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	muColaBlocked.Unlock()
+
+	// 2 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
+
+	muColaSuspBlocked.Lock()
+
+	for i, p := range ColaSuspBlocked {
+		if p.PID == data.PID {
+
+			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
+			muColaSuspBlocked.Unlock()
+			muCambiarEstado.Lock()
+
+			p.CambiarEstado("SUSP_READY")
+			muCambiarEstado.Unlock()
+
+			muColaSuspReady.Lock()
+
+			ColaSuspReady = append(ColaSuspReady, p)
+			muColaSuspReady.Unlock()
+
+			log.Printf(" PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
+
+			//  Intentar traerlo a memoria
+			<-CanalPrueba
+			go VerificarAdmisiones()
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+	}
+	muColaSuspBlocked.Unlock()
+
 	log.Printf("PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
 	w.WriteHeader(http.StatusNotFound)
 }

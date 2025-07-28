@@ -16,6 +16,7 @@ import (
 
 var MuProcesoActual sync.Mutex
 var MuAceptarProceso sync.Mutex
+var MuComunicarAKernel sync.Mutex
 
 func CargarConfig(path string) *globals.Config {
 	file, err := os.Open(path)
@@ -70,7 +71,9 @@ func NotificarFinIO(pid int, dispositivo string, ip string, puerto int) {
 	}
 	jsonData, _ := json.Marshal(body)
 	url := fmt.Sprintf("http://%s:%d/io_finalizado", globals.ConfigGlobal.IPKernel, globals.ConfigGlobal.PuertoKernel)
+	MuComunicarAKernel.Lock()
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	MuComunicarAKernel.Unlock()
 	if err != nil {
 		log.Printf("Error notificando al Kernel: %v", err)
 		return
@@ -132,7 +135,8 @@ func EsperarSenales(dispositivo string, ip string, puerto int) {
 	sig := <-sigs
 	MuAceptarProceso.Lock()
 	defer MuAceptarProceso.Unlock() // Liberar lock aunque falle algo
-
+	MuComunicarAKernel.Lock()
+	defer MuComunicarAKernel.Unlock() //Tal vez se podría sacar porque no es necesario hacer unlock si la IO igual va a morir
 	log.Printf("Señal recibida: %s. Notificando al Kernel y cerrando IO...", sig)
 	Logger.Info(fmt.Sprintf("Señal recibida: %s. Notificando al Kernel y cerrando IO...", sig))
 	log.Printf("📤 Enviando cierre del dispositivo IO [%s] al Kernel...", dispositivo)
@@ -143,9 +147,9 @@ func EsperarSenales(dispositivo string, ip string, puerto int) {
 	MuProcesoActual.Unlock()
 
 	if tiempo != 0 {
-		log.Printf("✅ ## PID: %d - Fin de IO (Por muerte IO)", pid)
-		Logger.Info(fmt.Sprintf("## PID: %d - Fin de IO", pid))
-		NotificarFinIO(pid, dispositivo, ip, puerto)
+		log.Printf("## PID: %d - Fin de IO (Por muerte IO)", pid)
+		Logger.Info(fmt.Sprintf("## PID: %d - Fin de IO (Por muerte IO)", pid))
+		//NotificarFinIO(pid, dispositivo, ip, puerto)
 	}
 
 	body := map[string]interface{}{
