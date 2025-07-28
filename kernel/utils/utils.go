@@ -1073,11 +1073,21 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			proceso.CambiarEstado("EXIT")
 			muCambiarEstado.Unlock()
 			LogFinProceso(proceso.PID)
-			/*muProcesosEnEjecucion.Lock()
-			delete(ProcesosEnEjecucion, clave)
-			muProcesosEnEjecucion.Unlock()
-			CPUsDisponibles <- struct{}{}*/
+			// Loguear métricas
+			metricas := make(map[string]struct{ Count, Time int })
+			for estado, count := range proceso.MetricasContador {
+				metricas[estado] = struct{ Count, Time int }{
+					Count: count,
+					Time:  proceso.MetricasTiempo[estado],
+				}
+			}
+			LogMetricasEstado(proceso.PID, metricas)
+			NotificarFinProcesoAMemoria(proceso.PID)
+			muColaReady.Lock()
+			ColaReady = removerDeColaPorPID(ColaReady, proceso.PID)
+			muColaReady.Unlock()
 			LiberarCPU(clave)
+
 			return
 		}
 		LogSyscall(proceso.PID, "IO")
