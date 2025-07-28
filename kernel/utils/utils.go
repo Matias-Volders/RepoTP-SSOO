@@ -728,6 +728,7 @@ func planificarSRT() {
 				fmt.Printf(" Desalojando PID=%d (CPU=%s) por PID=%d con mejor estimación %.2f\n", enCPU.PID, idCPU, mejorReady.PID, mejorReady.EstimadoRafaga)
 				LogDesalojoSJF(enCPU.PID)
 				EnviarInterrupcionCPU(idCPU, enCPU.PID)
+				muProcesosEnEjecucion.Unlock()
 				return
 
 			}
@@ -978,9 +979,12 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	puertoInt, _ := strconv.Atoi(datos.Puerto)
 	clave := fmt.Sprintf("%s:%d", datos.CPU, puertoInt)
 
-	muProcesosEnEjecucion.Lock()
+	fmt.Printf("antes del semaforo")
+	//muProcesosEnEjecucion.Lock()
 	proceso := ProcesosEnEjecucion[clave]
+	/*fmt.Printf("adentro del semaforo")
 	muProcesosEnEjecucion.Unlock()
+fmt.Printf("afuera del semaforo")*/
 
 	if globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
 		if datos.Motivo == "NOOP" || datos.Motivo == "NO_OP" {
@@ -996,7 +1000,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 	if globals.ConfigGlobal.SchedulerAlgorithm == "SRT" || globals.ConfigGlobal.SchedulerAlgorithm == "SJF" {
 		if datos.Duracion > 0 {
-			if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" || datos.Motivo == "INTERRUPCION" {
+			if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" /*|| datos.Motivo == "INTERRUPCION"*/ {
 				manejarDevolucionDeCPU(proceso, datos.Duracion)
 			}
 		}
@@ -1004,19 +1008,20 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 	switch datos.Motivo {
 	case "INTERRUPCION":
+		
 		log.Printf("🔁 Proceso PID %d fue interrumpido por desalojo. PC=%d", proceso.PID, datos.PC)
 
 		proceso.PC = datos.PC
 		muCambiarEstado.Lock()
 		proceso.CambiarEstado("READY")
 		muCambiarEstado.Unlock()
-
+		//fmt.Printf("antes de sem ready")
 		muColaReady.Lock()
 		ColaReady = append(ColaReady, proceso)
 		muColaReady.Unlock()
-
+		//fmt.Printf("antes de liberar")
 		LiberarCPU(clave)
-
+		//fmt.Printf("Luego de liberar")
 		select {
 		case CanalReady <- struct{}{}:
 		default:
