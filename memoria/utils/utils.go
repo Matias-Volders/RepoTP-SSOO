@@ -313,6 +313,7 @@ func HandlerFetch(w http.ResponseWriter, r *http.Request) {
 		p.Metricas.Instrucciones++
 	}
 	muProcessMemoryMap.Unlock()
+	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
 
 	// Respuesta clara y estándar
 	w.Header().Set("Content-Type", "application/json")
@@ -421,6 +422,8 @@ func HandlerDumpProceso(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
+
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{
 		"resultado": fmt.Sprintf("Dump de PID %d generado correctamente", req.PID),
@@ -498,6 +501,12 @@ func HandlerObtenerPaginaCompleta(w http.ResponseWriter, r *http.Request) {
 	muEspacioUsuario.Lock()
 	contenido := EspacioUsuario[offset : offset+pageSize]
 	muEspacioUsuario.Unlock()
+	muProcessMemoryMap.Lock()
+	if p, ok := processMemoryMap[req.PID]; ok {
+		p.Metricas.Lecturas++
+	}
+	muProcessMemoryMap.Unlock()
+	Logger.Info(fmt.Sprintf("## PID: %d - Lectura - Dir. Física: %d - Tamaño: %d", req.PID, offset, pageSize))
 
 	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
 
@@ -590,6 +599,7 @@ func HandlerActualizarPaginaCompleta(w http.ResponseWriter, r *http.Request) {
 	muProcessMemoryMap.Lock()
 	proceso.Metricas.Escrituras++
 	muProcessMemoryMap.Unlock()
+	Logger.Info(fmt.Sprintf("## PID: %d - Escritura - Dir. Física: %d - Tamaño: %d", req.PID, offset, pageSize))
 
 	w.WriteHeader(http.StatusOK)
 }
