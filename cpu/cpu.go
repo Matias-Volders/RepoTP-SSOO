@@ -205,10 +205,10 @@ func ejecutarPCB(pcb *utils.PCB) {
 			numPagina := direccionLogica / globals.ConfigCPU.PageSize
 			offset := direccionLogica % globals.ConfigCPU.PageSize
 
-			// 🟢 CON CACHÉ
+			// CON CACHÉ
 			if globals.ConfigCPU.CacheEntradas > 0 {
 				if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
-					// ✅ HIT
+					//  HIT
 					entrada.Usada = true
 					fin := offset + tamanio
 					if fin > len(entrada.Contenido) {
@@ -218,7 +218,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 					logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: LEER (cache) - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
 
 				} else {
-					// ❌ MISS → GET página completa y guardar en caché
+					//  MISS → GET página completa y guardar en caché
 					body := map[string]interface{}{
 						"pid":              pcb.PID,
 						"direccion_fisica": (direccionFisica / globals.ConfigCPU.PageSize) * globals.ConfigCPU.PageSize,

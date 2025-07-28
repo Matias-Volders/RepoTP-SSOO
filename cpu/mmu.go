@@ -77,7 +77,7 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 		contenidoSimulado := make([]byte, globals.ConfigCPU.PageSize)
 		victima, reemplazo := utils.CacheGlobal.Agregar(pid, pagina, marco, contenidoSimulado, false)
 		if reemplazo && victima.Modificada {
-			logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco))
+			logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", victima.PID, victima.NumeroPagina, victima.Marco))
 		}
 		logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
 	}

@@ -197,30 +197,37 @@ func (cache *CachePaginas) avanzarClock(n int) {
 
 // writeBackSiNecesario envía la página modificada a Memoria antes de reemplazarla.
 func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
-	if e.Modificada {
-		direccionFisica := e.Marco * globals.ConfigCPU.PageSize //
-
-		// Eliminar padding de ceros al final
-		contenidoReal := bytes.Trim(e.Contenido, "\x00")
-
-		body := map[string]interface{}{
-			"pid":       e.PID,
-			"direccion": direccionFisica,
-			"valor":     string(contenidoReal),
-		}
-
-		jsonData, _ := json.Marshal(body)
-		url := fmt.Sprintf("http://%s:%d/escritura", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
-
-		resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-		if err != nil {
-			logger.Logger.Error("Error en writeBack al escribir en memoria", "error", err)
-			return
-		}
-		defer resp.Body.Close()
-
-		//logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", pid, pagina, marco))
+	if !e.Modificada {
+		return
 	}
+
+	direccionFisica := e.Marco * globals.ConfigCPU.PageSize
+
+	// Asegurar que el contenido tenga exactamente el tamaño correcto
+	contenido := e.Contenido
+	if len(contenido) < globals.ConfigCPU.PageSize {
+		// Rellenar con ceros si le falta
+		padding := make([]byte, globals.ConfigCPU.PageSize-len(contenido))
+		contenido = append(contenido, padding...)
+	} else if len(contenido) > globals.ConfigCPU.PageSize {
+		contenido = contenido[:globals.ConfigCPU.PageSize]
+	}
+
+	body := map[string]interface{}{
+		"pid":              e.PID,
+		"direccion_fisica": direccionFisica,
+		"contenido":        string(contenido),
+	}
+
+	jsonData, _ := json.Marshal(body)
+	url := fmt.Sprintf("http://%s:%d/actualizar_pagina", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
+
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		logger.Logger.Error("Error en writeBack al escribir en memoria", "error", err)
+		return
+	}
+	defer resp.Body.Close()
 }
 
 // EliminarProceso limpia todas las entradas de un PID dado,
