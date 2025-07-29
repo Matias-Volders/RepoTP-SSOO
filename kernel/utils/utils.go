@@ -136,6 +136,7 @@ func ManejarHandshake(w http.ResponseWriter, r *http.Request) {
 			Semaforo: make(chan struct{}, 1),
 		}
 		nuevaIO.Semaforo <- struct{}{}
+		IOsDisponibles <- struct{}{}
 		muGlobalsIOSRegistrados.Lock()
 		globals.IOSRegistrados = append(globals.IOSRegistrados, nuevaIO)
 		muGlobalsIOSRegistrados.Unlock()
@@ -233,6 +234,8 @@ var CanalSuspReady = make(chan struct{}, 100)
 var CPUsDisponibles = make(chan struct{}, 100)
 var ColaSuspBlocked []*PCB //LISTO
 var ColaSuspReady []*PCB   //LISTO
+var IOsDisponibles = make(chan struct{}, 100)
+var PIDsPorDispositivoIO = make(map[string][]int)
 
 var muColaReady sync.Mutex
 
@@ -245,6 +248,7 @@ var muColaNew sync.Mutex
 var muColaBlocked sync.Mutex
 var muColaSuspBlocked sync.Mutex
 var muColaSuspReady sync.Mutex
+var muPIDsPorDispositivoIO sync.Mutex
 
 // var muNuevaCola sync.Mutex
 var muCambiarEstado sync.Mutex
@@ -765,6 +769,15 @@ func removerDeCola(cola []*PCB, objetivo *PCB) []*PCB {
 	}
 	return nuevaCola
 }
+func removerPID(lista []int, pid int) []int {
+	nueva := []int{}
+	for _, p := range lista {
+		if p != pid {
+			nueva = append(nueva, p)
+		}
+	}
+	return nueva
+}
 
 func EnviarInterrupcionCPU(idCPU string, pid int) {
 	url := fmt.Sprintf("http://%s/interrumpir?pid=%d", idCPU, pid)
@@ -791,10 +804,14 @@ func DispositivoConectado(dispositivo string) bool {
 	return false
 }
 
-func DatosDispositivoLibre(dispositivo string) *globals.DispositivoIO {
+func DatosDispositivoLibre(dispositivo string, pid int) *globals.DispositivoIO {
 	fmt.Println("Los IOs Registrados al momento de pedir son:", globals.IOSRegistrados) //Prueba
 	// Busca un IORegistrado del tipo de dispositivo deseado que esté libre
+	//Antes revisaba una vez y si no encontraba se quedaba esperando a la primera del tipo
+	// VOLVER ACÁ
+	<-IOsDisponibles
 	muGlobalsIOSRegistrados.Lock()
+
 	for i := range globals.IOSRegistrados {
 		d := &globals.IOSRegistrados[i]
 		if d.Nombre != dispositivo {
@@ -804,6 +821,7 @@ func DatosDispositivoLibre(dispositivo string) *globals.DispositivoIO {
 		select {
 		case <-d.Semaforo:
 			muGlobalsIOSRegistrados.Unlock()
+			fmt.Printf("En DatosDispLibre pudo pedir el semáforo 1 por PID %d", pid) //Prueba
 			return d
 
 		default:
@@ -812,7 +830,7 @@ func DatosDispositivoLibre(dispositivo string) *globals.DispositivoIO {
 	}
 	muGlobalsIOSRegistrados.Unlock()
 
-	//Si no encontró uno libre, se queda esperando a uno con el mismo nombre
+	/*//Si no encontró uno libre, se queda esperando a uno con el mismo nombre //Ya no debería hacer falta por el channel
 	muGlobalsIOSRegistrados.Lock()
 	for i := range globals.IOSRegistrados {
 		punteroAIORegistrado := &globals.IOSRegistrados[i]
@@ -820,11 +838,43 @@ func DatosDispositivoLibre(dispositivo string) *globals.DispositivoIO {
 			continue
 		}
 		muGlobalsIOSRegistrados.Unlock()
+		fmt.Printf("En DatosDispLibre quiere pedir el semáforo 2 por PID %d", pid) //Prueba
 		<-punteroAIORegistrado.Semaforo
+		fmt.Printf("En DatosDispLibre pudo pedir el semáforo 2 por PID %d", pid) //Prueba
 		return punteroAIORegistrado
 	}
 	muGlobalsIOSRegistrados.Unlock()
+	*/
 	return nil
+	/*
+		//Prototipo de función
+		contadorIOsDelTipo := 0
+		for {
+			contadorIOsDelTipo = 0
+			muGlobalsIOSRegistrados.Lock()
+			for i := range globals.IOSRegistrados {
+				d := &globals.IOSRegistrados[i]
+				if d.Nombre != dispositivo {
+					continue
+				}
+				contadorIOsDelTipo++
+				// Intentar reservar el semáforo
+				select {
+				case <-d.Semaforo:
+					muGlobalsIOSRegistrados.Unlock()
+					fmt.Printf("En DatosDispLibre pudo pedir el semáforo 1 por PID %d", pid) //Prueba
+					return d
+
+				default:
+					continue
+				}
+			}
+			muGlobalsIOSRegistrados.Unlock()
+			if contadorIOsDelTipo == 0 {
+				return nil
+			}
+		}
+	*/
 }
 
 // Para quitar de los dispositivos libres cuando se desconecta el IO
@@ -858,7 +908,6 @@ func EnviarIO(dispositivo string, pid int, tiempo int, disp *globals.Dispositivo
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
-
 	log.Printf("Respuesta de IO: %s", string(body))
 }
 
@@ -882,123 +931,131 @@ func MuerteIO(w http.ResponseWriter, r *http.Request) {
 	for i := range globals.IOSRegistrados {
 		d := &globals.IOSRegistrados[i]
 		if d.Nombre == data.Dispositivo && d.IP == data.IP && d.Puerto == data.Puerto {
-			if data.Tiempo != 0 {
-				select {
-				case d.Semaforo <- struct{}{}: //En realidad lo hace primero desde IoFinalizadoHandler, así que debería pasar al default
-					log.Printf(" IO %d liberada correctamente", d.Puerto)
-				default:
-					log.Printf(" IO %d ya liberado por otra función", d.Puerto)
+			/*
+				if data.Tiempo != 0 {
+					select {
+					case d.Semaforo <- struct{}{}: //En realidad lo hace primero desde IoFinalizadoHandler, así que debería pasar al default
+						<-IOsDisponibles
+					default:
+					}
 				}
-			}
+			*/
 			break
 		}
 	}
-	globals.IOSRegistrados = QuitarDispositivo(globals.IOSRegistrados, data.Dispositivo, data.IP, data.Puerto)
+	globals.IOSRegistrados = QuitarDispositivo(globals.IOSRegistrados, data.Dispositivo, data.IP, data.Puerto) //Lo movimos un poco más arriba para evitar casos extremos
 	muGlobalsIOSRegistrados.Unlock()
 	fmt.Println("Los globals registrados son:", globals.IOSRegistrados)
 	log.Printf(" Recibido Muerte de IO para %s, %s, %d.", data.Dispositivo, data.IP, data.Puerto)
+	if !DispositivoConectado(data.Dispositivo) {
+		matarProcesosBloqueadosPorIO(data.Dispositivo)
+	} else {
+		if data.Tiempo != 0 {
+			// Ahora busca en colaBlocked y en colaSuspBlocked de manera similar a iofinalizado
+			// 1 Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
+			muColaBlocked.Lock()
 
-	if data.Tiempo != 0 {
-		// Ahora busca en colaBlocked y en colaSuspBlocked de manera similar a iofinalizado
-		// 1 Si estaba en BLOCKED → pasa a READY y se cancela su suspensión
-		muColaBlocked.Lock()
+			for i, p := range ColaBlocked {
+				if p.PID == data.PID {
 
-		for i, p := range ColaBlocked {
-			if p.PID == data.PID {
-
-				ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
-				muColaBlocked.Unlock()
-				//  Check importante
-				muCambiarEstado.Lock()
-				if p.EstadoActual == "EXIT" {
-					fmt.Printf(" Handler IO: PID %d ya está en EXIT, no se encola a EXIT.\n", p.PID)
-					w.WriteHeader(http.StatusOK)
+					ColaBlocked = append(ColaBlocked[:i], ColaBlocked[i+1:]...)
+					muColaBlocked.Unlock()
+					//  Check importante
+					muCambiarEstado.Lock()
+					if p.EstadoActual == "EXIT" {
+						fmt.Printf(" Handler IO: PID %d ya está en EXIT, no se encola a EXIT.\n", p.PID)
+						w.WriteHeader(http.StatusOK)
+						muCambiarEstado.Unlock()
+						return
+					}
 					muCambiarEstado.Unlock()
+					muCambiarEstado.Lock()
+					p.CambiarEstado("EXIT")
+					muCambiarEstado.Unlock()
+
+					muPIDsPorDispositivoIO.Lock()
+					PIDsPorDispositivoIO[data.Dispositivo] = removerPID(PIDsPorDispositivoIO[data.Dispositivo], p.PID)
+					muPIDsPorDispositivoIO.Unlock()
+
+					LogFinProceso(p.PID)
+					// Loguear métricas
+					metricas := make(map[string]struct{ Count, Time int })
+					for estado, count := range p.MetricasContador {
+						metricas[estado] = struct{ Count, Time int }{
+							Count: count,
+							Time:  p.MetricasTiempo[estado],
+						}
+					}
+
+					LogMetricasEstado(p.PID, metricas)
+					NotificarFinProcesoAMemoria(p.PID)
+					muColaReady.Lock()
+					ColaReady = removerDeColaPorPID(ColaReady, p.PID)
+					muColaReady.Unlock()
+					//LiberarCPU(clave) //Pruebo comentarlo
+
+					// Cancelar timer de suspensión si estaba corriendo
+					muCancelarSuspension.Lock()
+					if p.CancelarSuspension != nil {
+
+						close(p.CancelarSuspension)
+						p.CancelarSuspension = nil
+					}
+					muCancelarSuspension.Unlock()
+					select {
+					case CanalReady <- struct{}{}:
+						// Aviso si estaba vacío
+					default:
+						// No hago nada si ya estaba con señal pendiente
+					}
+
+					w.WriteHeader(http.StatusOK)
 					return
 				}
-				muCambiarEstado.Unlock()
-				muCambiarEstado.Lock()
-
-				p.CambiarEstado("EXIT")
-				muCambiarEstado.Unlock()
-
-				LogFinProceso(p.PID)
-				// Loguear métricas
-				metricas := make(map[string]struct{ Count, Time int })
-				for estado, count := range p.MetricasContador {
-					metricas[estado] = struct{ Count, Time int }{
-						Count: count,
-						Time:  p.MetricasTiempo[estado],
-					}
-				}
-
-				LogMetricasEstado(p.PID, metricas)
-				NotificarFinProcesoAMemoria(p.PID)
-				muColaReady.Lock()
-				ColaReady = removerDeColaPorPID(ColaReady, p.PID)
-				muColaReady.Unlock()
-				//LiberarCPU(clave) //Pruebo comentarlo
-
-				// Cancelar timer de suspensión si estaba corriendo
-				muCancelarSuspension.Lock()
-				if p.CancelarSuspension != nil {
-
-					close(p.CancelarSuspension)
-					p.CancelarSuspension = nil
-				}
-				muCancelarSuspension.Unlock()
-				select {
-				case CanalReady <- struct{}{}:
-					// Aviso si estaba vacío
-				default:
-					// No hago nada si ya estaba con señal pendiente
-				}
-
-				w.WriteHeader(http.StatusOK)
-				return
 			}
-		}
-		muColaBlocked.Unlock()
+			muColaBlocked.Unlock()
 
-		// 2 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
-		muColaSuspBlocked.Lock()
+			// 2 Si el proceso estaba en SUSP_BLOCKED → pasa a SUSP_READY
+			muColaSuspBlocked.Lock()
 
-		for i, p := range ColaSuspBlocked {
-			if p.PID == data.PID {
+			for i, p := range ColaSuspBlocked {
+				if p.PID == data.PID {
 
-				ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
-				muColaSuspBlocked.Unlock()
+					ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
+					muColaSuspBlocked.Unlock()
 
-				muCambiarEstado.Lock()
-				p.CambiarEstado("EXIT")
-				muCambiarEstado.Unlock()
-				LogFinProceso(p.PID)
-				// Loguear métricas
-				metricas := make(map[string]struct{ Count, Time int })
-				for estado, count := range p.MetricasContador {
-					metricas[estado] = struct{ Count, Time int }{
-						Count: count,
-						Time:  p.MetricasTiempo[estado],
+					muCambiarEstado.Lock()
+					p.CambiarEstado("EXIT")
+					muCambiarEstado.Unlock()
+					LogFinProceso(p.PID)
+					// Loguear métricas
+					metricas := make(map[string]struct{ Count, Time int })
+					for estado, count := range p.MetricasContador {
+						metricas[estado] = struct{ Count, Time int }{
+							Count: count,
+							Time:  p.MetricasTiempo[estado],
+						}
 					}
+					LogMetricasEstado(p.PID, metricas)
+					NotificarFinProcesoAMemoria(p.PID)
+					muColaReady.Lock()
+					ColaReady = removerDeColaPorPID(ColaReady, p.PID)
+					muColaReady.Unlock()
+					//LiberarCPU(clave) //Prueba comentar
+
+					//  Intentar traerlo a memoria
+					<-CanalPrueba
+					go VerificarAdmisiones()
+					w.WriteHeader(http.StatusOK)
+					return
 				}
-				LogMetricasEstado(p.PID, metricas)
-				NotificarFinProcesoAMemoria(p.PID)
-				muColaReady.Lock()
-				ColaReady = removerDeColaPorPID(ColaReady, p.PID)
-				muColaReady.Unlock()
-				//LiberarCPU(clave) //Prueba comentar
-
-				//  Intentar traerlo a memoria
-				<-CanalPrueba
-				go VerificarAdmisiones()
-				w.WriteHeader(http.StatusOK)
-				return
 			}
-		}
-		muColaSuspBlocked.Unlock()
+			muColaSuspBlocked.Unlock()
 
-		log.Printf("PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
+			log.Printf("PID %d no encontrado ni en BLOCKED ni en SUSP_BLOCKED", data.PID)
+		}
 	}
+
 	w.WriteHeader(http.StatusOK) //No estoy seguro de si es necesario o no
 
 }
@@ -1182,6 +1239,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 					Time:  proceso.MetricasTiempo[estado],
 				}
 			}
+
 			LogMetricasEstado(proceso.PID, metricas)
 			NotificarFinProcesoAMemoria(proceso.PID)
 			muColaReady.Lock()
@@ -1204,6 +1262,10 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			go VerificarAdmisiones()
 			return
 		}
+		// Prototipo de mapa lo agrega acá
+		muPIDsPorDispositivoIO.Lock()
+		PIDsPorDispositivoIO[datos.Dispositivo] = append(PIDsPorDispositivoIO[datos.Dispositivo], datos.PID)
+		muPIDsPorDispositivoIO.Unlock()
 		LogSyscall(proceso.PID, "IO")
 		// Cambiar a estado BLOQUEADO
 		proceso.PC = datos.PC
@@ -1220,32 +1282,58 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		LiberarCPU(clave)
 
-		/*muProcesosEnEjecucion.Lock()
-		delete(ProcesosEnEjecucion, clave)
-		muProcesosEnEjecucion.Unlock()
-
-		CPUsDisponibles <- struct{}{}
-		select {
-		case globals.EstadoCPUs[clave] <- struct{}{}:
-			fmt.Printf("ENTREE AL CANAL DUDOSO")
-		default:
-			log.Printf(" EstadoCPUs[%s] ya estaba libre, no se reinserta token", clave)
-		}*/
-
 		// Encolar en la cola específica del dispositivo
+		fmt.Printf("En CPUH va a agregar a cola blocked") //Prueba
 		muColaBlocked.Lock()
 		ColaBlocked = append(ColaBlocked, proceso)
 		muColaBlocked.Unlock()
+
 		ColasBlockedPorDispositivo[datos.Dispositivo] = append(ColasBlockedPorDispositivo[datos.Dispositivo], proceso)
 		// Enviar al módulo IO
-
-		disp := DatosDispositivoLibre(datos.Dispositivo)
+		fmt.Printf("En CPUH agregó a cola blocked")                 //Prueba
+		disp := DatosDispositivoLibre(datos.Dispositivo, datos.PID) // PruebaLa cambio un toque solo para DEBUG (En realidad solo debería tomar datos.Dispositivo)
 		if disp == nil {
 			log.Printf("No hay IO disponible de tipo %s", datos.Dispositivo)
+			log.Printf("Dispositivo IO inválido solicitado: %s", datos.Dispositivo)
+			muCambiarEstado.Lock()
+			proceso.CambiarEstado("EXIT")
+			muCambiarEstado.Unlock()
+			LogFinProceso(proceso.PID)
+			// Loguear métricas
+			metricas := make(map[string]struct{ Count, Time int })
+			for estado, count := range proceso.MetricasContador {
+				metricas[estado] = struct{ Count, Time int }{
+					Count: count,
+					Time:  proceso.MetricasTiempo[estado],
+				}
+			}
+
+			LogMetricasEstado(proceso.PID, metricas)
+			NotificarFinProcesoAMemoria(proceso.PID)
+			muColaReady.Lock()
+			ColaReady = removerDeColaPorPID(ColaReady, proceso.PID)
+			muColaReady.Unlock()
+			LiberarCPU(clave)
+			muColaReady.Lock()
+			if len(ColaReady) > 0 {
+				log.Printf(" Hay procesos en READY al terminar PID %d. Notificando planificador.", datos.PID)
+				select {
+				case CanalReady <- struct{}{}:
+					// Aviso si estaba vacío
+				default:
+					// No hago nada si ya estaba con señal pendiente
+				}
+			}
+			muColaReady.Unlock()
+
+			// 🌱 Intentar replanificar (ingresar procesos desde swap o new)
+			go VerificarAdmisiones()
 			return
+
+		} else {
+			fmt.Printf("SI hay procesos papi") //Prueba
 		}
-		// Usar disp.IP y disp.Puerto
-		// El semáforo ya está tomado
+
 		go EnviarIO(datos.Dispositivo, datos.PID, datos.Tiempo, disp)
 		// Loguear el motivo del bloqueo
 		log.Printf("Proceso PID %d bloqueado por dispositivo %s, especificamente %d", datos.PID, datos.Dispositivo, disp.Puerto)
@@ -1269,6 +1357,25 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+func removerPIDDeDispositivo(dispositivo string, pid int) {
+	muPIDsPorDispositivoIO.Lock()
+	defer muPIDsPorDispositivoIO.Unlock()
+
+	lista := PIDsPorDispositivoIO[dispositivo]
+	nuevaLista := []int{}
+	for _, p := range lista {
+		if p != pid {
+			nuevaLista = append(nuevaLista, p)
+		}
+	}
+
+	if len(nuevaLista) == 0 {
+		delete(PIDsPorDispositivoIO, dispositivo)
+	} else {
+		PIDsPorDispositivoIO[dispositivo] = nuevaLista
+	}
 }
 
 func estaEnEjecucion(pid int) bool {
@@ -1322,12 +1429,88 @@ func removerDeColaPorPID(cola []*PCB, pid int) []*PCB {
 	nuevaCola := []*PCB{}
 	for _, p := range cola {
 		if p.PID != pid {
-			//muNuevaCola.Lock()
 			nuevaCola = append(nuevaCola, p)
-			//muNuevaCola.Unlock()
 		}
 	}
 	return nuevaCola
+}
+func matarProcesosBloqueadosPorIO(dispositivo string) {
+	//muPIDsPorDispositivoIO.Lock()
+	//defer muPIDsPorDispositivoIO.Unlock()
+	fmt.Printf("entre al matar")
+	if pids, ok := PIDsPorDispositivoIO[dispositivo]; ok {
+		for _, pid := range pids {
+			log.Printf("🔴 Dispositivo %s caído: matando PID %d", dispositivo, pid)
+
+			// Sacar de BLOCKED y pasarlo a EXIT
+			muCambiarEstado.Lock()
+			if pcb := BuscarPCB(pid); pcb != nil && pcb.EstadoActual == "BLOCKED" || pcb.EstadoActual == "SUSP_BLOCKED" {
+				pcb.CambiarEstado("EXIT")
+				LogFinProceso(pid)
+
+				metricas := make(map[string]struct{ Count, Time int })
+				for estado, count := range pcb.MetricasContador {
+					metricas[estado] = struct{ Count, Time int }{
+						Count: count,
+						Time:  pcb.MetricasTiempo[estado],
+					}
+				}
+
+				LogMetricasEstado(pcb.PID, metricas)
+				NotificarFinProcesoAMemoria(pid)
+
+			}
+			muCambiarEstado.Unlock()
+		}
+
+		// Limpiar la lista del dispositivo
+		delete(PIDsPorDispositivoIO, dispositivo)
+	}
+}
+
+// BUSCAR EN TODAS LAS COLAS
+func BuscarPCB(pid int) *PCB {
+	// Buscar en la cola de READY
+	muColaReady.Lock()
+	for _, pcb := range ColaReady {
+		if pcb.PID == pid {
+			muColaReady.Unlock()
+			return pcb
+		}
+	}
+	muColaReady.Unlock()
+
+	// Buscar en la cola de BLOCKED
+	muColaBlocked.Lock()
+	for _, pcb := range ColaBlocked {
+		if pcb.PID == pid {
+			muColaBlocked.Unlock()
+			return pcb
+		}
+	}
+	muColaBlocked.Unlock()
+
+	// Buscar en la cola de SUSP_READY
+	muColaSuspReady.Lock()
+	for _, pcb := range ColaSuspReady {
+		if pcb.PID == pid {
+			muColaSuspReady.Unlock()
+			return pcb
+		}
+	}
+	muColaSuspReady.Unlock()
+
+	// Buscar en Procesos en Ejecución
+	muProcesosEnEjecucion.Lock()
+	for _, pcb := range ProcesosEnEjecucion {
+		if pcb.PID == pid {
+			muProcesosEnEjecucion.Unlock()
+			return pcb
+		}
+	}
+	muProcesosEnEjecucion.Unlock()
+
+	return nil // No se encontró
 }
 
 //-----------------------------------------------
@@ -1567,6 +1750,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 		if d.Nombre == data.Dispositivo && d.IP == data.IP && d.Puerto == data.Puerto {
 			fmt.Printf("Se liberó la IO de nombre: %s, de IP: %s y de puerto %d.", data.Dispositivo, d.IP, d.Puerto)
 			d.Semaforo <- struct{}{}
+			IOsDisponibles <- struct{}{}
 			break
 		}
 	}
@@ -1594,6 +1778,10 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			ColaReady = append(ColaReady, p)
 			muColaReady.Unlock()
 			LogFinIO(p.PID)
+
+			muPIDsPorDispositivoIO.Lock()
+			PIDsPorDispositivoIO[data.Dispositivo] = removerPID(PIDsPorDispositivoIO[data.Dispositivo], p.PID)
+			muPIDsPorDispositivoIO.Unlock()
 
 			// Cancelar timer de suspensión si estaba corriendo
 			muCancelarSuspension.Lock()
@@ -1624,13 +1812,16 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 
 			ColaSuspBlocked = append(ColaSuspBlocked[:i], ColaSuspBlocked[i+1:]...)
 			muColaSuspBlocked.Unlock()
-			muCambiarEstado.Lock()
 
+			muCambiarEstado.Lock()
 			p.CambiarEstado("SUSP_READY")
 			muCambiarEstado.Unlock()
 
-			muColaSuspReady.Lock()
+			muPIDsPorDispositivoIO.Lock()
+			PIDsPorDispositivoIO[data.Dispositivo] = removerPID(PIDsPorDispositivoIO[data.Dispositivo], p.PID)
+			muPIDsPorDispositivoIO.Unlock()
 
+			muColaSuspReady.Lock()
 			ColaSuspReady = append(ColaSuspReady, p)
 			muColaSuspReady.Unlock()
 
