@@ -15,7 +15,7 @@ type FetchRequest struct {
 }
 
 type FetchResponse struct {
-	Instruccion string `json:"instruccion"` // ⚠️ coincide con lo que manda Memoria
+	Instruccion string `json:"instruccion"` //  coincide con lo que manda Memoria
 }
 
 func FetchInstruction(pid int, pc int, memoriaURL string) (string, error) {

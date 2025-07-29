@@ -92,7 +92,7 @@ type ProcesoMemoria struct {
 
 // Estructura para manejar solicitudes de lectura de memoria
 type LecturaMemoria struct {
-	Direccion int `json:"direccion"` //FISICA
+	Direccion int `json:"direccion_fisica"` //FISICA
 	PID       int `json:"pid"`
 	Tamanio   int `json:"tamanio"`
 }
@@ -100,7 +100,7 @@ type LecturaMemoria struct {
 // Estructura para manejar solicitudes de escritura de memoria
 type EscrituraMemoria struct {
 	PID       int    `json:"pid"`
-	Direccion int    `json:"direccion"` // FÍSICA
+	Direccion int    `json:"direccion_fisica"` // FÍSICA
 	Tamanio   int    `json:"tamanio"`
 	Contenido string `json:"contenido"`
 }
@@ -145,7 +145,7 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	}
 	muProcessMemoryMap.Unlock()
 
-	// 🟠 LOG #2: Estado actual de memoria
+	//  LOG #2: Estado actual de memoria
 	log.Printf("[INIT DEBUG] Tamaño de página: %d", config.PageSize)
 	log.Printf("🔧 Proceso recibido - PID: %d, Tamaño: %d, Archivo: %s", req.PID, req.Tamano, req.Archivo)
 	Logger.Info(fmt.Sprintf("## PID: %d - Proceso Creado - Tamaño: %d", req.PID, req.Tamano))

@@ -361,10 +361,12 @@ func ejecutarPCB(pcb *utils.PCB) {
 				}
 			} else {
 				// Caché deshabilitada → acceso directo a Memoria
-				logger.Logger.Info(fmt.Sprintf(
-					"PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %s",
-					pcb.PID, direccionFisica, valor,
-				))
+
+				if offset+len(valor) > globals.ConfigCPU.PageSize {
+					logger.Logger.Warn("Truncando valor para que no exceda la página", "original", valor)
+					valor = valor[:globals.ConfigCPU.PageSize-offset]
+				}
+				logger.Logger.Info(fmt.Sprintf("PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", pcb.PID, direccionFisica, valor))
 
 				// Armar body JSON
 				body := map[string]interface{}{
@@ -379,7 +381,6 @@ func ejecutarPCB(pcb *utils.PCB) {
 					logger.Logger.Error("Error serializando body de escritura", "err", err)
 					return
 				}
-
 				url := fmt.Sprintf("http://%s:%d/escritura", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 
 				resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
