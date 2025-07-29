@@ -1443,10 +1443,14 @@ func matarProcesosBloqueadosPorIO(dispositivo string) {
 			log.Printf("🔴 Dispositivo %s caído: matando PID %d", dispositivo, pid)
 
 			// Sacar de BLOCKED y pasarlo a EXIT
+			//Prueba ir a matarProcesos
 			muCambiarEstado.Lock()
 			if pcb := BuscarPCB(pid); pcb != nil && pcb.EstadoActual == "BLOCKED" || pcb.EstadoActual == "SUSP_BLOCKED" {
 				pcb.CambiarEstado("EXIT")
 				LogFinProceso(pid)
+				//Falta sacarlo de la cola en la que está
+				//Tal vez falte sacarlo de la cola
+				//Falta cancelar timer de suspension y tal vez lo de canal ready
 
 				metricas := make(map[string]struct{ Count, Time int })
 				for estado, count := range pcb.MetricasContador {
@@ -1489,6 +1493,16 @@ func BuscarPCB(pid int) *PCB {
 		}
 	}
 	muColaBlocked.Unlock()
+
+	// Buscar en la cola de SUSP_BLOCKED
+	muColaSuspBlocked.Lock()
+	for _, pcb := range ColaSuspBlocked {
+		if pcb.PID == pid {
+			muColaSuspBlocked.Unlock()
+			return pcb
+		}
+	}
+	muColaSuspBlocked.Unlock()
 
 	// Buscar en la cola de SUSP_READY
 	muColaSuspReady.Lock()
