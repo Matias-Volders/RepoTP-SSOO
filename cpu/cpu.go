@@ -203,10 +203,10 @@ func ejecutarPCB(pcb *utils.PCB) {
 			numPagina := direccionLogica / globals.ConfigCPU.PageSize
 			offset := direccionLogica % globals.ConfigCPU.PageSize
 
-			// CON CACHÉ
+			//  CON CACHÉ
 			if globals.ConfigCPU.CacheEntradas > 0 {
 				if entrada, ok := utils.CacheGlobal.Buscar(pcb.PID, numPagina); ok {
-					//  HIT
+					// HIT
 					entrada.Usada = true
 					fin := offset + tamanio
 					if fin > len(entrada.Contenido) {
@@ -238,13 +238,17 @@ func ejecutarPCB(pcb *utils.PCB) {
 						break
 					}
 
-					utils.CacheGlobal.Agregar(
+					victima, reemplazo := utils.CacheGlobal.Agregar(
 						pcb.PID,
 						numPagina,
 						direccionFisica/globals.ConfigCPU.PageSize,
 						[]byte(resultado.Contenido),
-						false,
+						false, // Es un READ, así que no está modificada
 					)
+
+					if reemplazo && victima.Modificada {
+						utils.CacheGlobal.WriteBackSiNecesario(victima)
+					}
 
 					// Leer desde entrada agregada
 					contenidoBytes := []byte(resultado.Contenido)
@@ -260,11 +264,11 @@ func ejecutarPCB(pcb *utils.PCB) {
 					}
 				}
 			} else {
-				// 🔴 SIN CACHÉ → POST a /lectura
+				// SIN CACHÉ → POST a /lectura
 				body := map[string]interface{}{
-					"pid":       pcb.PID,
-					"direccion": direccionFisica,
-					"tamanio":   tamanio,
+					"pid":              pcb.PID,
+					"direccion_fisica": direccionFisica,
+					"tamanio":          tamanio,
 				}
 				jsonBody, _ := json.Marshal(body)
 				url := fmt.Sprintf("http://%s:%d/lectura", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
@@ -320,22 +324,40 @@ func ejecutarPCB(pcb *utils.PCB) {
 						pcb.PID, direccionFisica, valor,
 					))
 				} else {
-					// Cache miss → agregar entrada nueva con contenido vacío
-					nuevaEntrada := make([]byte, globals.ConfigCPU.PageSize)
-					copy(nuevaEntrada[offset:], []byte(valor))
+					// Cache miss → obtener página completa de memoria
+					// 1. Pedir página real desde Memoria
+					paginaInicio := (direccionFisica / globals.ConfigCPU.PageSize) * globals.ConfigCPU.PageSize
+					body := map[string]interface{}{
+						"pid":              pcb.PID,
+						"direccion_fisica": paginaInicio,
+					}
+					jsonBody, _ := json.Marshal(body)
+					url := fmt.Sprintf("http://%s:%d/pagina_completa", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
+					resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonBody))
+					if err != nil {
+						logger.Logger.Error("Error al hacer POST a /pagina_completa", "error", err)
+						break
+					}
+					// Manejar errores
 
+					var resultado struct {
+						Contenido string `json:"contenido"`
+					}
+					_ = json.NewDecoder(resp.Body).Decode(&resultado)
+					contenidoBytes := []byte(resultado.Contenido)
+
+					// 2. Modificar ese contenido
+					copy(contenidoBytes[offset:], []byte(valor))
+
+					// 3. Agregar a caché
 					utils.CacheGlobal.Agregar(
 						pcb.PID,
 						numPagina,
 						direccionFisica/globals.ConfigCPU.PageSize,
-						nuevaEntrada,
-						true, // Es un WRITE, así que se marca como modificada
+						contenidoBytes,
+						true, // Modificada
 					)
 
-					logger.Logger.Info(fmt.Sprintf(
-						"PID: %d - Acción: ESCRIBIR (cache - nueva entrada) - Dirección Física: %d - Valor: %s",
-						pcb.PID, direccionFisica, valor,
-					))
 				}
 			} else {
 				// Caché deshabilitada → acceso directo a Memoria
@@ -346,10 +368,10 @@ func ejecutarPCB(pcb *utils.PCB) {
 
 				// Armar body JSON
 				body := map[string]interface{}{
-					"pid":       pcb.PID,
-					"direccion": direccionFisica,
-					"contenido": valor,
-					"tamanio":   len(valor), // muy importante
+					"pid":              pcb.PID,
+					"direccion_fisica": direccionFisica,
+					"contenido":        valor,
+					"tamanio":          len(valor), // muy importante
 				}
 
 				jsonData, err := json.Marshal(body)
@@ -410,7 +432,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 			duracion := 0
 			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil, duracion)
 			utils.TLBGlobal.LimpiarPorPID(pcb.PID)
-			utils.CacheGlobal.EliminarProceso(pcb.PID)
+			utils.CacheGlobal.ELiminarProceso(pcb.PID)
 			return
 
 		case "I/O", "IO":

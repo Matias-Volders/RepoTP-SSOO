@@ -109,7 +109,7 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache 
 		for {
 			e := cache.Entradas[cache.indiceClock]
 			if !e.Usada {
-				cache.writeBackSiNecesario(e)
+				cache.WriteBackSiNecesario(e)
 				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
 				victima := e
 				cache.Entradas[cache.indiceClock] = nueva
@@ -139,7 +139,7 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache 
 		for i := 0; i < n; i++ {
 			e := cache.Entradas[cache.indiceClock]
 			if !e.Usada && e.Modificada {
-				cache.writeBackSiNecesario(e)
+				cache.WriteBackSiNecesario(e)
 				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK-M (0,1) - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
 				victima := e
 				cache.Entradas[cache.indiceClock] = nueva
@@ -167,7 +167,7 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache 
 		for i := 0; i < n; i++ {
 			e := cache.Entradas[cache.indiceClock]
 			if !e.Usada && e.Modificada {
-				cache.writeBackSiNecesario(e)
+				cache.WriteBackSiNecesario(e)
 				logger.Logger.Info(fmt.Sprintf("Reemplazo CLOCK-M (0,1) - Página víctima: PID %d, Página %d", e.PID, e.NumeroPagina))
 				victima := e
 				cache.Entradas[cache.indiceClock] = nueva
@@ -180,7 +180,7 @@ func (cache *CachePaginas) reemplazarEntrada(nueva *EntradaCache) *EntradaCache 
 		// Seguridad: si no encontró ninguna (no debería pasar), reemplaza en posición actual
 		logger.Logger.Warn("CLOCK-M: No se encontró víctima, forzando reemplazo")
 		victima := cache.Entradas[cache.indiceClock]
-		cache.writeBackSiNecesario(victima)
+		cache.WriteBackSiNecesario(victima)
 		cache.Entradas[cache.indiceClock] = nueva
 		cache.avanzarClock(n)
 		return victima
@@ -196,53 +196,57 @@ func (cache *CachePaginas) avanzarClock(n int) {
 }
 
 // writeBackSiNecesario envía la página modificada a Memoria antes de reemplazarla.
-func (cache *CachePaginas) writeBackSiNecesario(e *EntradaCache) {
-	if !e.Modificada {
-		return
+
+func (cache *CachePaginas) WriteBackSiNecesario(e *EntradaCache) {
+	if e.Modificada {
+		direccionFisica := e.Marco * globals.ConfigCPU.PageSize
+
+		// Eliminar padding de ceros al final
+		contenidoReal := bytes.Trim(e.Contenido, "\x00")
+		if len(contenidoReal) < globals.ConfigCPU.PageSize {
+			padding := make([]byte, globals.ConfigCPU.PageSize-len(contenidoReal))
+			for i := range padding {
+				padding[i] = ' '
+			}
+			contenidoReal = append(contenidoReal, padding...)
+		} else if len(contenidoReal) > globals.ConfigCPU.PageSize {
+			contenidoReal = contenidoReal[:globals.ConfigCPU.PageSize]
+		}
+
+		body := map[string]interface{}{
+			"pid":              e.PID,
+			"direccion_fisica": direccionFisica,
+			"contenido":        string(contenidoReal),
+		}
+
+		jsonData, _ := json.Marshal(body)
+		url := fmt.Sprintf("http://%s:%d/actualizar_pagina", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
+
+		resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+		if err != nil {
+			logger.Logger.Error("Error en writeBack al escribir en memoria", "error", err)
+			return
+		}
+		defer resp.Body.Close()
+
+		logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", e.PID, e.NumeroPagina, e.Marco))
 	}
-
-	direccionFisica := e.Marco * globals.ConfigCPU.PageSize
-
-	// Asegurar que el contenido tenga exactamente el tamaño correcto
-	contenido := e.Contenido
-	if len(contenido) < globals.ConfigCPU.PageSize {
-		// Rellenar con ceros si le falta
-		padding := make([]byte, globals.ConfigCPU.PageSize-len(contenido))
-		contenido = append(contenido, padding...)
-	} else if len(contenido) > globals.ConfigCPU.PageSize {
-		contenido = contenido[:globals.ConfigCPU.PageSize]
-	}
-
-	body := map[string]interface{}{
-		"pid":              e.PID,
-		"direccion_fisica": direccionFisica,
-		"contenido":        string(contenido),
-	}
-
-	jsonData, _ := json.Marshal(body)
-	url := fmt.Sprintf("http://%s:%d/actualizar_pagina", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
-
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	if err != nil {
-		logger.Logger.Error("Error en writeBack al escribir en memoria", "error", err)
-		return
-	}
-	defer resp.Body.Close()
 }
 
-// EliminarProceso limpia todas las entradas de un PID dado,
-// haciendo write-back de las que estén marcadas como modificadas.
-func (cache *CachePaginas) EliminarProceso(pid int) {
+// ELiminarProceso limpia todas las entradas de un PID dado
+func (cache *CachePaginas) ELiminarProceso(pid int) {
+
 	cache.mutex.Lock()
 	defer cache.mutex.Unlock()
 
 	var filtradas []*EntradaCache
 	for _, e := range cache.Entradas {
 		if e.PID == pid {
-			cache.writeBackSiNecesario(e)
+			cache.WriteBackSiNecesario(e)
 			continue // no la copiamos
 		}
 		filtradas = append(filtradas, e)
 	}
 	cache.Entradas = filtradas
+
 }

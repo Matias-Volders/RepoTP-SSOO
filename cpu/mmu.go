@@ -72,16 +72,6 @@ func TraducirDireccion(pid int, direccionLogica int) (int, error) {
 		logger.Logger.Info(fmt.Sprintf("PID: %d - OBTENER MARCO - Pagina: %d - Marco: %d (TLB deshabilitada)", pid, pagina, marco))
 	}
 
-	// 3. Simular carga de contenido para agregar a la caché
-	if globals.ConfigCPU.CacheEntradas > 0 {
-		contenidoSimulado := make([]byte, globals.ConfigCPU.PageSize)
-		victima, reemplazo := utils.CacheGlobal.Agregar(pid, pagina, marco, contenidoSimulado, false)
-		if reemplazo && victima.Modificada {
-			logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", victima.PID, victima.NumeroPagina, victima.Marco))
-		}
-		logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
-	}
-
 	// 4. Dirección física final
 	direccionFisica := marco*globals.ConfigCPU.PageSize + desplazamiento
 	logger.Debugf("PID: %d - Dirección física final: %d (Marco %d + Desplazamiento %d)", pid, direccionFisica, marco, desplazamiento)
