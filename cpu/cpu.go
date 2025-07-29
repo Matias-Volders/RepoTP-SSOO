@@ -169,7 +169,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 				return
 			}*/
 
-			pcb.PC++ // sumarle uno si salió bien
+			//pcb.PC++ // sumarle uno si salió bien
 			notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
 			return
 		case "NO_OP", "NOOP":
