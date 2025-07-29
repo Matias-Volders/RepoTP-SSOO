@@ -9,7 +9,7 @@ import (
 
 var Logger *slog.Logger
 
-func InitLogger(logLevel string) {
+func InitLogger(logLevel string, idCPU string) {
 	var lvl slog.Level
 
 	switch strings.ToUpper(logLevel) {
@@ -25,15 +25,14 @@ func InitLogger(logLevel string) {
 		lvl = slog.LevelInfo
 	}
 
-	// Verificar que exista la carpeta logs
 	if _, err := os.Stat("logs"); os.IsNotExist(err) {
 		os.Mkdir("logs", 0755)
 	}
 
-	// Crear o abrir el archivo de log del módulo actual
-	file, err := os.OpenFile("logs/logger.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+	logFileName := fmt.Sprintf("logs/cpu_%s.log", idCPU)
+	file, err := os.OpenFile(logFileName, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
 	if err != nil {
-		panic(" No se pudo crear/abrir el archivo de log: " + err.Error())
+		panic("No se pudo crear/abrir el archivo de log: " + err.Error())
 	}
 
 	handler := slog.NewTextHandler(file, &slog.HandlerOptions{Level: lvl})

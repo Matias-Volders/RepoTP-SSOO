@@ -485,7 +485,7 @@ func main() {
 	}
 	idCPU := os.Args[1] //Ahora esto te identifica qué config de cpu usar
 
-	logger.InitLogger("DEBUG")
+	logger.InitLogger("DEBUG", idCPU)
 
 	//Acá va a haber para que cargue un config distinto dependiendo del ID
 	rutaconfig := fmt.Sprintf("cpu/configs/config_%s.json", idCPU)
