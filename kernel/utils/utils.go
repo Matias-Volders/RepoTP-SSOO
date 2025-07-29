@@ -410,7 +410,7 @@ func planificarLargoPMCP() {
 		return
 	}
 
-	time.Sleep(5000 * time.Millisecond)
+	//time.Sleep(5000 * time.Millisecond)
 	for {
 		muColaNew.Lock()
 		menor := seleccionarPMCP(ColaNew)
