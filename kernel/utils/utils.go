@@ -257,7 +257,7 @@ var CanalPrueba = make(chan struct{}, 100)
 var muGlobalsIOSRegistrados sync.Mutex
 var muCancelarSuspension sync.Mutex
 
-//var muEstadoCPUs sync.Mutex
+var muEstimaciones sync.Mutex
 
 // -----------------------------------------------------------------------------
 // funcion cambiadora de estados
@@ -523,11 +523,11 @@ func PlanificadorCortoPlazo() {
 		switch globals.ConfigGlobal.SchedulerAlgorithm {
 		case "FIFO":
 			fmt.Println(" Entrando a planificarFIFO desde Corto Plazo") // VERIFICACIÓN
-			go planificarFIFO()
+			/*go*/ planificarFIFO()
 		case "SJF":
-			go planificarSJF()
+			/*go*/ planificarSJF()
 		case "SRT":
-			go planificarSRT()
+			/*go*/ planificarSRT()
 		default:
 			log.Printf("Algoritmo desconocido en config: %s", globals.ConfigGlobal.SchedulerAlgorithm)
 		}
@@ -630,11 +630,8 @@ func planificarSJF() {
 
 	muColaReady.Lock()
 	candidato := seleccionarSJF(ColaReady)
-	muColaReady.Unlock()
 	if candidato != nil {
-		muColaReady.Lock()
 		ColaReady = removerDeCola(ColaReady, candidato)
-		muColaReady.Unlock()
 		muCambiarEstado.Lock()
 		if candidato.EstadoActual == "READY" {
 			proceso = candidato
@@ -642,6 +639,7 @@ func planificarSJF() {
 		}
 		muCambiarEstado.Unlock()
 	}
+	muColaReady.Unlock()
 
 	if proceso == nil {
 		fmt.Println(" No hay proceso READY disponible en ColaReady")
@@ -672,31 +670,6 @@ func planificarSJF() {
 			log.Printf(" [SJF] PID %d despachado a %s (%s:%d) con estimación %.2f", proceso.PID, id, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
 			dispatched = true
 		}
-		/*
-			select {
-			case <-globals.EstadoCPUs[clave]:
-
-				fmt.Printf(" CPU %s libre - Intentando despachar\n", clave)
-
-				if DespacharProcesoACPU(proceso, cpu.IP, cpu.Puerto) {
-					//muProcesosEnEjecucion.Lock()
-					//ProcesosEnEjecucion[clave] = proceso
-					//muProcesosEnEjecucion.Unlock()
-					//muCambiarEstado.Lock()
-					//proceso.CambiarEstado("RUNNING")
-					//muCambiarEstado.Unlock()
-					log.Printf(" [SJF] PID %d despachado a %s (%s:%d) con estimación %.2f", proceso.PID, id, cpu.IP, cpu.Puerto, proceso.EstimadoRafaga)
-					dispatched = true
-				} else {
-					// Si falló, devolver token de la CPU
-					fmt.Printf("NNNNNNNNNNNNNNNN")
-					globals.EstadoCPUs[clave] <- struct{}{}
-				}
-			default:
-				fmt.Printf("⛔ CPU %s ocupada\n", clave)
-				continue
-			}
-		*/
 		if dispatched {
 			break
 		}
@@ -725,13 +698,17 @@ func planificarSRT() {
 		muProcesosEnEjecucion.Lock()
 		for idCPU, enCPU := range ProcesosEnEjecucion {
 			fmt.Printf("-------------------------ENTRE AL FOR----------------------------")
+			muEstimaciones.Lock()
+			rafagaReady := mejorReady.EstimadoRafaga
+			rafagaEnCPU := enCPU.EstimadoRafaga
+			muEstimaciones.Unlock()
+
 			fmt.Printf("Comparando: Ready PID=%d (%.2f) vs CPU PID=%d (%.2f)\n",
-				mejorReady.PID, mejorReady.EstimadoRafaga,
-				enCPU.PID, enCPU.EstimadoRafaga)
+				mejorReady.PID, rafagaReady,
+				enCPU.PID, rafagaEnCPU)
 
-			if mejorReady.EstimadoRafaga < enCPU.EstimadoRafaga {
-
-				fmt.Printf(" Desalojando PID=%d (CPU=%s) por PID=%d con mejor estimación %.2f\n", enCPU.PID, idCPU, mejorReady.PID, mejorReady.EstimadoRafaga)
+			if rafagaReady < rafagaEnCPU {
+				fmt.Printf(" Desalojando PID=%d (CPU=%s) por PID=%d con mejor estimación %.2f\n", enCPU.PID, idCPU, mejorReady.PID, rafagaReady)
 				LogDesalojoSJF(enCPU.PID)
 				EnviarInterrupcionCPU(idCPU, enCPU.PID)
 				muProcesosEnEjecucion.Unlock()
@@ -754,12 +731,20 @@ func seleccionarSJF(cola []*PCB) *PCB {
 	}
 	elegido := cola[0]
 	for _, p := range cola[1:] {
-		if p.EstimadoRafaga < elegido.EstimadoRafaga {
+		muEstimaciones.Lock()
+		rafagaP := p.EstimadoRafaga
+		muEstimaciones.Unlock()
+
+		muEstimaciones.Lock()
+		rafagaE := elegido.EstimadoRafaga
+		muEstimaciones.Unlock()
+		if rafagaP < rafagaE {
 			elegido = p
 		}
 	}
 	return elegido
 }
+
 func removerDeCola(cola []*PCB, objetivo *PCB) []*PCB {
 	nuevaCola := []*PCB{}
 	for _, p := range cola {
@@ -1103,6 +1088,7 @@ func CargarConfig(ruta string) globals.Config {
 // -----------------------------------------------------------------------------
 // EJECUCION DE INSTRUCCIONES
 // -----------------------------------------------------------------------------
+/*
 func EnviarInterrupcion(ip string, puerto int) {
 	url := fmt.Sprintf("http://%s:%d/interrupt", ip, puerto)
 	resp, err := http.Post(url, "application/json", nil)
@@ -1112,7 +1098,7 @@ func EnviarInterrupcion(ip string, puerto int) {
 	}
 	defer resp.Body.Close()
 	log.Printf("Interrupción enviada a CPU %s:%d", ip, puerto)
-}
+}*/
 
 func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	var datos struct {
@@ -1142,13 +1128,14 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 	if globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
 		if datos.Motivo == "NOOP" || datos.Motivo == "NO_OP" {
+			muEstimaciones.Lock()
 			proceso.TiempoUsado = float64(datos.Duracion)
 			fmt.Println("el 1er estimado es", proceso.EstimadoRafaga)
 			estimadoRafaga := globals.ConfigGlobal.Alpha*proceso.TiempoUsado + (1-globals.ConfigGlobal.Alpha)*proceso.EstimadoRafaga
 			proceso.EstimadoRafaga = estimadoRafaga
 			fmt.Println("el tiempousado es ", proceso.TiempoUsado)
 			fmt.Println("el estimado es ", proceso.EstimadoRafaga)
-
+			muEstimaciones.Unlock()
 		}
 	}
 
@@ -1338,9 +1325,9 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		// Loguear el motivo del bloqueo
 		log.Printf("Proceso PID %d bloqueado por dispositivo %s, especificamente %d", datos.PID, datos.Dispositivo, disp.Puerto)
 		LogBloqueoIO(proceso.PID, datos.Dispositivo)
-		ip := datos.CPU
-		puerto, _ := strconv.Atoi(datos.Puerto)
-		EnviarInterrupcion(ip, puerto)
+		//ip := datos.CPU
+		//puerto, _ := strconv.Atoi(datos.Puerto)
+		//EnviarInterrupcionCPU(ip, puerto)
 		// Iniciar timer de suspensión
 		go iniciarTimerSuspension(proceso)
 
@@ -1708,7 +1695,7 @@ func manejarDevolucionDeCPU(proceso *PCB, tiempoReal int) {
 	}
 
 	alpha := globals.ConfigGlobal.Alpha
-
+	muEstimaciones.Lock()
 	proceso.UltimaRafagaReal = tiempoReal
 	nuevaEstimacion := alpha*float64(tiempoReal) + (1-alpha)*proceso.EstimadoRafaga
 	proceso.EstimadoRafaga = nuevaEstimacion
@@ -1717,6 +1704,7 @@ func manejarDevolucionDeCPU(proceso *PCB, tiempoReal int) {
 		proceso.PID, tiempoReal, nuevaEstimacion, alpha)
 
 	proceso.TiempoUsado = 0
+	muEstimaciones.Unlock()
 }
 
 // MANEJO DE INTERRUPCIONES
