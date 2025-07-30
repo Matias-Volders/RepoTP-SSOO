@@ -338,6 +338,7 @@ func seleccionarPMCP(cola []*PCB) *PCB {
 }
 
 func PlanificadorLargoPlazo() {
+	//go planificadorLargoPlazoDeSusp_Ready
 	for {
 		fmt.Printf("\n [LARGO PLAZO] Esperando señal en CanalNew\n")
 		<-CanalNew
@@ -1246,7 +1247,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			muColaReady.Unlock()
 
 			// 🌱 Intentar replanificar (ingresar procesos desde swap o new)
-			go VerificarAdmisiones()
+			VerificarAdmisiones()
 			return
 		}
 		// Prototipo de mapa lo agrega acá
@@ -1318,7 +1319,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			return
 
 		} else {
-			fmt.Printf("SI hay procesos papi") //Prueba
+
 		}
 
 		go EnviarIO(datos.Dispositivo, datos.PID, datos.Tiempo, disp)
@@ -1924,13 +1925,14 @@ func NotificarSuspensionAMemoria(p *PCB) {
 }
 
 func VerificarAdmisiones() {
+	// 🔁 Intentar vaciar SUSP.READY mientras se pueda
 	for {
 		muColaSuspReady.Lock()
 		if len(ColaSuspReady) == 0 || !HayMemoriaDisponible(ColaSuspReady[0].Tamanio) {
 			muColaSuspReady.Unlock()
-			//fmt.Printf("ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑñ")
 			break
 		}
+		fmt.Println("El tamaño del elemento más viejo de la ColaSuspReady es de: ", ColaSuspReady[0].Tamanio)
 		p := ColaSuspReady[0]
 		ColaSuspReady = ColaSuspReady[1:]
 		muColaSuspReady.Unlock()
@@ -1948,22 +1950,118 @@ func VerificarAdmisiones() {
 			}
 		}
 	}
-	muColaSuspReady.Lock()
-	muColaNew.Lock()
-	//muColaSuspReady.Lock()
-	//if len(ColaNew) > 0 && len(ColaSuspReady) == 0 && HayMemoriaDisponible(ColaNew[0].Tamanio) {
-	if len(ColaNew) > 0 && len(ColaSuspReady) == 0 {
-		if len(CanalNew) == 0 {
-			CanalNew <- struct{}{}
-			log.Println(" Señal enviada a CanalNew para admitir desde NEW")
-		} else {
+
+	// Intentar ingresar NEW mientras haya memoria
+	for {
+		muColaSuspReady.Lock()
+		haySuspReady := len(ColaSuspReady) > 0
+		muColaSuspReady.Unlock()
+		if haySuspReady {
+			log.Println(" Todavía hay procesos en SUSP.READY, no se admite desde NEW")
+			break
+		}
+
+		muColaNew.Lock()
+
+		if len(ColaNew) == 0 {
+			muColaNew.Unlock()
+			break
+		}
+		muColaNew.Unlock()
+		alg := globals.ConfigGlobal.ReadyIngressAlgorithm
+		var puedeAdmitirse bool
+
+		if alg == "FIFO" {
+			// Se intenta con el primero
+			muColaNew.Lock()
+			puedeAdmitirse = HayMemoriaDisponible(ColaNew[0].Tamanio)
+			muColaNew.Unlock()
+		} else if alg == "PMCP" {
+			// Buscar el proceso más chico
+			muColaNew.Lock()
+			menor := seleccionarPMCP(ColaNew)
+			muColaNew.Unlock()
+			if menor != nil {
+				puedeAdmitirse = HayMemoriaDisponible(menor.Tamanio)
+			} else {
+				puedeAdmitirse = false
+			}
+		}
+		muColaNew.Lock()
+		if !puedeAdmitirse {
+			muColaNew.Unlock()
+			break
+		}
+		muColaNew.Unlock()
+
+		select {
+		case CanalNew <- struct{}{}:
+			log.Printf(" Señal enviada a CanalNew para admitir desde NEW (%s)", alg)
+		default:
 			log.Println(" CanalNew ya tenía señal pendiente")
 		}
 	}
-	//muColaSuspReady.Unlock()
-	muColaNew.Unlock()
-	muColaSuspReady.Unlock()
+
 }
+
+/*
+	func VerificarAdmisiones() {
+		alg := globals.ConfigGlobal.ReadyIngressAlgorithm
+		for {
+			muColaSuspReady.Lock()
+			if len(ColaSuspReady) == 0 {
+				muColaSuspReady.Unlock()
+				muColaNew.Lock()
+				if len(ColaNew) > 0{
+					muColaNew.Unlock()
+					select {
+					case CanalNew <- struct{}{}:
+					log.Println(" Señal enviada a CanalNew para admitir desde NEW")
+					default:
+					log.Println(" CanalNew ya tenía señal pendiente")
+					}
+					continue
+				}
+				muColaNew.Unlock()
+				break
+			}
+
+			switch alg {
+			case "FIFO":
+				if !HayMemoriaDisponible(ColaSuspReady[0].Tamanio){
+
+				}
+			case "PMCP":
+				planificarLargoPMCP()
+			default:
+				fmt.Printf(" Algoritmo de largo plazo inválido: %s\n", alg)
+			}
+			if !HayMemoriaDisponible(ColaSuspReady[0].Tamanio) {
+
+			fmt.Println("El tamaño del elemento más viejo de la ColaSuspReady es de: ", ColaSuspReady[0].Tamanio)
+			p := ColaSuspReady[0]
+			ColaSuspReady = ColaSuspReady[1:]
+			muColaSuspReady.Unlock()
+
+			muCambiarEstado.Lock()
+			estado := p.EstadoActual
+			muCambiarEstado.Unlock()
+			if estado != "EXIT" {
+				if TraerDeSwapAMemoria(p) {
+					muCambiarEstado.Lock()
+					p.CambiarEstado("READY")
+					muCambiarEstado.Unlock()
+					reencolarSiCorresponde(p)
+					log.Printf(" Proceso PID %d volvió a memoria (de SUSP.READY)", p.PID)
+					//CanalReady <- struct{}{}
+				}
+			}
+		}
+		muColaSuspReady.Lock()
+
+		muColaSuspReady.Unlock()
+	}
+*/
 
 func HayMemoriaDisponible(tamanio int) bool {
 	url := fmt.Sprintf("http://%s:%d/puedo_almacenar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
