@@ -1891,9 +1891,9 @@ func iniciarTimerSuspension(p *PCB) {
 
 					// Mover a swap
 
-					go NotificarSuspensionAMemoria(pcb)
+					NotificarSuspensionAMemoria(pcb) //PROBAR SI TAMBIEN ES NECESARIO SACAR GO
 
-					go VerificarAdmisiones()
+					VerificarAdmisiones()
 					//VerificarAdmisiones()
 					return
 				}
