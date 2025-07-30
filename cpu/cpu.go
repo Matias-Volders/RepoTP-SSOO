@@ -135,8 +135,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 		}
 
 		if utils.CheckInterrupt(pcb.PID) {
-			logger.Logger.Info("Proceso interrumpido antes de ejecutar", "PID", pcb.PID)
-			logger.Logger.Info(" Llega interrupción al puerto Interrupt (pre-decode)")
+			logger.Logger.Info("Proceso interrumpido ", "PID", pcb.PID)
+			logger.Logger.Info("## Llega interrupción al puerto Interrupt")
 			duracion := int(time.Since(start).Milliseconds())
 			notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 			return
@@ -155,21 +155,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 		fmt.Printf("Ejecutando instrucción para PID %d: %s\n", pcb.PID, instr.Nombre)
 
 		switch instr.Nombre {
-		case "DUMP_MEMORY":
-			logger.Logger.Info("Solicitó syscall: DUMP_MEMORY", "pid", pcb.PID)
-			//err := syscallDUMP(pcb.PID, kernelURL) //Comentamos esto para evitar doble llamado de syscall
-			duracion := int(time.Since(start).Milliseconds())
-			//fmt.Printf("dsps syscall")
-			/*if err != nil {
-				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
-				pcb.PC++ //  aumentar PC incluso si falla (el proceso va a EXIT igual)
-				notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion) //debe ser EXIT 100%
-				return
-			}*/
 
-			//pcb.PC++ // sumarle uno si salió bien
-			notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
-			return
 		case "NO_OP", "NOOP":
 			logger.Debugf("Ejecutando NO_OP")
 
@@ -177,7 +163,6 @@ func ejecutarPCB(pcb *utils.PCB) {
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-
 				duracion := 0
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
@@ -291,7 +276,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 			}
 
 			pcb.PC++
-
+			duracion := int(time.Since(start).Milliseconds())
+			notificarFinEjecucionConPC(pcb.PID, "READ", pcb.PC, nil, duracion)
 		case "WRITE":
 			if len(instr.Operandos) < 2 {
 				logger.Logger.Error("Instrucción WRITE mal formada", "operandos", instr.Operandos)
@@ -403,10 +389,12 @@ func ejecutarPCB(pcb *utils.PCB) {
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-				duracion := int(time.Since(start).Milliseconds())
+				duracion := 0
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
 			}*/
+			duracion := int(time.Since(start).Milliseconds())
+			notificarFinEjecucionConPC(pcb.PID, "WRITE", pcb.PC, nil, duracion)
 
 		case "GOTO":
 			if len(instr.Operandos) < 1 {
@@ -426,7 +414,6 @@ func ejecutarPCB(pcb *utils.PCB) {
 				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
 				return
 			}*/
-			//syscalls -->
 
 		case "EXIT":
 			logger.Debugf("Ejecutando EXIT")
@@ -470,6 +457,23 @@ func ejecutarPCB(pcb *utils.PCB) {
 			jsonData, _ := json.Marshal(data)
 			http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 			pcb.PC++
+
+		case "DUMP_MEMORY":
+			logger.Logger.Info("Solicitó syscall: DUMP_MEMORY", "pid", pcb.PID)
+			//err := syscallDUMP(pcb.PID, kernelURL) //Comentamos esto para evitar doble llamado de syscall
+			duracion := int(time.Since(start).Milliseconds())
+			//fmt.Printf("dsps syscall")
+			/*if err != nil {
+				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
+				pcb.PC++ //  aumentar PC incluso si falla (el proceso va a EXIT igual)
+				notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion) //debe ser EXIT 100%
+				return
+			}*/
+
+			//pcb.PC++ // sumarle uno si salió bien
+			notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
+			return
+
 		default:
 			logger.Debugf("Instrucción no reconocida: %s", instr.Nombre)
 		}
