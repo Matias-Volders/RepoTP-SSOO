@@ -164,7 +164,7 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	muInstruccionesPorProceso.Unlock()
 	log.Printf("Instrucciones cargadas para PID %d: %v", req.PID, instrucciones)
 
-	paginasNecesarias := int(math.Ceil(float64(req.Tamano) / float64(config.PageSize)))
+	paginasNecesarias := int(math.Ceil(float64(req.Tamano) / float64(config.PageSize))) //Puede ser importante para busqueda problema pedir memoria
 	// Primero creás la entrada vacía
 	nuevoProceso := &ProcesoMemoria{
 		PID:      req.PID,
@@ -176,8 +176,8 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	processMemoryMap[req.PID] = nuevoProceso
 	muProcessMemoryMap.Unlock()
 
-	tabla := crearTablasParaProceso(nuevoProceso, paginasNecesarias)
-	nuevoProceso.TablasPaginas = tabla
+	tabla := crearTablasParaProceso(nuevoProceso, paginasNecesarias) //Puede ser importante para busqueda problema pedir memoria
+	nuevoProceso.TablasPaginas = tabla                               //Puede ser importante para busqueda problema pedir memoria
 
 	// Confirmación al Kernel
 	w.Header().Set("Content-Type", "application/json")
@@ -203,6 +203,9 @@ func HandlerInit(w http.ResponseWriter, r *http.Request) {
 	muProcessMemoryMap.Unlock()
 	sort.Ints(framesOcupados)
 	log.Printf("[INIT DEBUG] Frames ocupados actualmente: %v", framesOcupados)
+	//PRUEBA
+	framesDisponibles := contarFramesLibres()                                                                                  //Prueba
+	fmt.Printf("Luego de que iniciar %d, AHORA HAY %d de memoria disponible ", req.PID, (framesDisponibles * config.PageSize)) //Prueba
 
 }
 
@@ -355,13 +358,16 @@ func HandlerFinalizar(w http.ResponseWriter, r *http.Request) {
 			m.Lecturas,
 			m.Escrituras,
 		))
+		//processMemoryMap[req.PID].TablasPaginas = nil //PRUEBA agregar esto
 		delete(processMemoryMap, req.PID)
 	} else {
 		Logger.Warn("Proceso finalizado sin métricas registradas", slog.Int("PID", req.PID))
 	}
 	muProcessMemoryMap.Unlock()
 	// Confirmación
-
+	// PRUEBA
+	framesDisponibles := contarFramesLibres()                                                                                //Prueba
+	fmt.Printf("Luego de que muera %d, AHORA HAY %d de memoria disponible ", req.PID, (framesDisponibles * config.PageSize)) //Prueba
 	w.Write([]byte("OK"))
 }
 
@@ -396,6 +402,9 @@ func HandlerRestaurar(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// PRUEBA PARA VER TEMA DE FRAMES OCUPADOS
+	framesDisponibles := contarFramesLibres()                                                                                 //Prueba
+	fmt.Printf("Luego de que vuelva %d, AHORA HAY %d de memoria disponible ", req.PID, (framesDisponibles * config.PageSize)) //Prueba
 	w.Write([]byte("OK"))
 }
 
@@ -537,7 +546,7 @@ func HandlerPuedoAlmacenar(w http.ResponseWriter, r *http.Request) {
 	paginasNecesarias := int(math.Ceil(float64(req.Tamanio) / float64(config.PageSize)))
 	framesDisponibles := contarFramesLibres()
 	disponible := paginasNecesarias <= framesDisponibles
-
+	fmt.Printf("Se pidió un tamaño de %d y se tenía un tamaño de %d \n", req.Tamanio, (framesDisponibles * config.PageSize)) //Prueba
 	log.Printf(" /puedo_almacenar => %d páginas pedidas, %d frames libres, resultado: %v",
 		paginasNecesarias, framesDisponibles, disponible)
 
@@ -892,6 +901,10 @@ func SuspenderProceso(pid int) error {
 	processMemoryMap[pid].Metricas.SwapOut++
 	muProcessMemoryMap.Unlock()
 	Logger.Info("Proceso suspendido y enviado a SWAP", slog.Int("PID", pid))
+	// PRUEBA PARA VER TEMA DE FRAMES OCUPADOS
+	framesDisponibles := contarFramesLibres()                                                                           //Prueba
+	fmt.Printf("Luego del SWAP de %d, AHORA HAY %d de memoria disponible ", pid, (framesDisponibles * config.PageSize)) //Prueba
+
 	return nil
 }
 
