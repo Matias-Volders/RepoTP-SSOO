@@ -91,13 +91,16 @@ func (cache *CachePaginas) Agregar(pid, pagina, marco int, contenido []byte, esW
 		Modificada:   esWrite,
 		Usada:        true,
 	}
-
+	// Caso 1: hay espacio libre
 	if len(cache.Entradas) < cache.Tamanio {
 		cache.Entradas = append(cache.Entradas, nueva)
+		logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
 		return nil, false
 	}
 
+	// Caso 2: reemplazo
 	victima := cache.reemplazarEntrada(nueva)
+	logger.Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Pagina: %d", pid, pagina))
 	return victima, true
 }
 
