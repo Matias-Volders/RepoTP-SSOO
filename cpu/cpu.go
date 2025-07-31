@@ -120,13 +120,16 @@ func ejecutarPCB(pcb *utils.PCB) {
 	memoriaURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 	kernelURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
 
-	start := time.Now()
+	//start := time.Now()
 
 	// 1. FETCH
+
 	for {
 
 		logger.Infof("## PID: %d - FETCH - Program Counter: %d", pcb.PID, pcb.PC)
 		fmt.Printf("[CPU] --> Solicitando instrucción para PID=%d, PC=%d\n", pcb.PID, pcb.PC)
+
+		start := time.Now()
 
 		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
 		if err != nil {

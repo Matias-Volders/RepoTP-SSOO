@@ -686,6 +686,62 @@ func planificarSJF() {
 	}
 }
 
+func intentarDesalojar() {
+	// Buscar el mejor proceso en READY
+	muColaReady.Lock()
+	mejorReady := seleccionarSJF(ColaReady) // usa EstimadoRafaga directamente
+	muColaReady.Unlock()
+
+	if mejorReady == nil {
+		return
+	}
+
+	muProcesosEnEjecucion.Lock()
+	defer muProcesosEnEjecucion.Unlock()
+
+	for idCPU, enCPU := range ProcesosEnEjecucion {
+		// Asegurarse que esté en RUNNING (puede haberse devuelto ya)
+		//if !estaEnEjecucion(enCPU) {
+		//	continue
+		//}
+
+		// Calcular estimación restante del proceso en CPU
+		muEstimaciones.Lock()
+		estimacionCPU := estimacionRestanteSRT(enCPU)
+		estimacionReady := mejorReady.EstimadoRafaga
+		muEstimaciones.Unlock()
+
+		fmt.Printf("Comparando: READY PID=%d (%.2f) vs CPU PID=%d (%.2f)\n",
+			mejorReady.PID, estimacionReady, enCPU.PID, estimacionCPU)
+
+		if estimacionReady < estimacionCPU {
+			fmt.Printf("Desalojo: PID=%d interrumpe a PID=%d (en CPU %s)\n",
+				mejorReady.PID, enCPU.PID, idCPU)
+
+			LogDesalojoSJF(enCPU.PID)
+			EnviarInterrupcionCPU(idCPU, enCPU.PID)
+			return // solo se interrumpe uno a la vez
+		}
+	}
+}
+
+func estimacionRestanteSRT(p *PCB) float64 {
+	alpha := globals.ConfigGlobal.Alpha
+	return alpha*float64(p.TiempoUsado) + (1-alpha)*p.EstimadoRafaga
+}
+
+func planificarSRT() {
+	fmt.Println("\n🧠 Iniciando planificarSRT")
+
+	// Paso 1: Evaluar si corresponde desalojar a algún proceso en ejecución
+	//fmt.Printf("intentando desalojar por planificarSRT")
+	//intentarDesalojar()
+
+	// Paso 2: Si no se interrumpió a nadie, despachar como en SJF
+	planificarSJF()
+}
+
+/*
 func planificarSRT() {
 	//muPlanificadorCorto.Lock()
 	//defer muPlanificadorCorto.Unlock()
@@ -700,8 +756,8 @@ func planificarSRT() {
 		for idCPU, enCPU := range ProcesosEnEjecucion {
 			fmt.Printf("-------------------------ENTRE AL FOR----------------------------")
 			muEstimaciones.Lock()
+			rafagaEnCPU := estimacionRestanteSRT(enCPU)
 			rafagaReady := mejorReady.EstimadoRafaga
-			rafagaEnCPU := enCPU.EstimadoRafaga
 			muEstimaciones.Unlock()
 
 			fmt.Printf("Comparando: Ready PID=%d (%.2f) vs CPU PID=%d (%.2f)\n",
@@ -722,7 +778,7 @@ func planificarSRT() {
 	}
 	// Reutilizamos la lógica de SJF para despachar al mejor proceso
 	planificarSJF()
-}
+}*/
 
 // FUNCIONES QUE USAN LOS PLANIS
 
@@ -730,16 +786,13 @@ func seleccionarSJF(cola []*PCB) *PCB {
 	if len(cola) == 0 {
 		return nil
 	}
+
+	muEstimaciones.Lock()
+	defer muEstimaciones.Unlock()
+
 	elegido := cola[0]
 	for _, p := range cola[1:] {
-		muEstimaciones.Lock()
-		rafagaP := p.EstimadoRafaga
-		muEstimaciones.Unlock()
-
-		muEstimaciones.Lock()
-		rafagaE := elegido.EstimadoRafaga
-		muEstimaciones.Unlock()
-		if rafagaP < rafagaE {
+		if p.EstimadoRafaga < elegido.EstimadoRafaga {
 			elegido = p
 		}
 	}
@@ -1127,25 +1180,37 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	proceso := ProcesosEnEjecucion[clave]
 	muProcesosEnEjecucion.Unlock()
 
-	if globals.ConfigGlobal.SchedulerAlgorithm == "SRT" {
-		if datos.Motivo == "NOOP" || datos.Motivo == "NO_OP" {
-			muEstimaciones.Lock()
-			proceso.TiempoUsado = float64(datos.Duracion)
-			fmt.Println("el 1er estimado es", proceso.EstimadoRafaga)
-			estimadoRafaga := globals.ConfigGlobal.Alpha*proceso.TiempoUsado + (1-globals.ConfigGlobal.Alpha)*proceso.EstimadoRafaga
-			proceso.EstimadoRafaga = estimadoRafaga
-			fmt.Println("el tiempousado es ", proceso.TiempoUsado)
-			fmt.Println("el estimado es ", proceso.EstimadoRafaga)
-			muEstimaciones.Unlock()
-		}
-	}
+	switch globals.ConfigGlobal.SchedulerAlgorithm {
 
-	if globals.ConfigGlobal.SchedulerAlgorithm == "SRT" || globals.ConfigGlobal.SchedulerAlgorithm == "SJF" {
-		if datos.Duracion > 0 {
-			if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" /*|| datos.Motivo == "INTERRUPCION"*/ {
-				manejarDevolucionDeCPU(proceso, datos.Duracion)
-			}
+	case "SJF":
+		fmt.Println("JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ", datos.Duracion)
+		muEstimaciones.Lock()
+		proceso.TiempoUsado += float64(datos.Duracion)
+		numerito := proceso.TiempoUsado
+		muEstimaciones.Unlock()
+		if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" {
+			fmt.Println("ELSUPERTIEMPOUSADO fue: ", numerito)
+			manejarDevolucionDeCPU(proceso, numerito)
 		}
+
+	case "SRT":
+		// Siempre acumula tiempo usado
+		fmt.Println("JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ", datos.Duracion)
+		muEstimaciones.Lock()
+		proceso.TiempoUsado += float64(datos.Duracion)
+		numerito := proceso.TiempoUsado
+		muEstimaciones.Unlock()
+		// Solo actualiza estimzado real si finalizó una ráfaga
+		if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" {
+			manejarDevolucionDeCPU(proceso, numerito)
+		}
+		if datos.Motivo == "NOOP" || datos.Motivo == "READ " || datos.Motivo == "WRITE" {
+			fmt.Printf("intentando desalojar por procesodesdecpuhandlers")
+			// En SRT siempre revisamos si hay que desalojar
+			intentarDesalojar()
+
+		}
+
 	}
 
 	switch datos.Motivo {
@@ -1689,23 +1754,23 @@ func ManejarInitProc(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func manejarDevolucionDeCPU(proceso *PCB, tiempoReal int) {
+func manejarDevolucionDeCPU(proceso *PCB, tiempoReal float64) {
 	if tiempoReal <= 0 {
-		log.Printf(" Tiempo de ráfaga inválido (PID=%d): %d", proceso.PID, tiempoReal)
+		log.Printf("⛔ Tiempo de ráfaga inválido (PID=%d): %.2f", proceso.PID, tiempoReal)
 		return
 	}
 
 	alpha := globals.ConfigGlobal.Alpha
+
 	muEstimaciones.Lock()
-	proceso.UltimaRafagaReal = tiempoReal
-	nuevaEstimacion := alpha*float64(tiempoReal) + (1-alpha)*proceso.EstimadoRafaga
+	defer muEstimaciones.Unlock()
+
+	nuevaEstimacion := alpha*tiempoReal + (1-alpha)*proceso.EstimadoRafaga
 	proceso.EstimadoRafaga = nuevaEstimacion
-
-	log.Printf("Estimación actualizada - PID=%d: T_real=%dms, nueva estimación=%.2f (α=%.2f)",
-		proceso.PID, tiempoReal, nuevaEstimacion, alpha)
-
 	proceso.TiempoUsado = 0
-	muEstimaciones.Unlock()
+
+	log.Printf("📈 PID=%d - T_real=%.2fms → nueva estimación=%.2f (α=%.2f)",
+		proceso.PID, tiempoReal, nuevaEstimacion, alpha)
 }
 
 // MANEJO DE INTERRUPCIONES
