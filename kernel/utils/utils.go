@@ -583,7 +583,7 @@ func planificarFIFO() {
 
 	fmt.Printf(" Esperando CPU disponible para PID=%d\n", proceso.PID)
 	<-CPUsDisponibles
-	
+
 	// Intentar encontrar CPU realmente libre
 	dispatched := false
 	for id, cpu := range globals.CPUsConectadas {
@@ -648,10 +648,13 @@ func planificarSJF() {
 			proceso = candidato
 			fmt.Printf(" Seleccionado PID=%d con estimación %.2f\n", proceso.PID, proceso.EstimadoRafaga)
 		}
+		fmt.Printf("antes del unlock1")
 		muCambiarEstado.Unlock()
+		fmt.Printf("dsps del unlock1")
 	}
+	fmt.Printf("antes del unlock2")
 	muColaReady.Unlock()
-
+	fmt.Printf("dsps del unlock2")
 	if proceso == nil {
 		fmt.Println(" No hay proceso READY disponible en ColaReady")
 		return
@@ -704,7 +707,7 @@ func intentarDesalojar() {
 	if mejorReady == nil {
 		return
 	}
-
+	fmt.Printf("ANTES DE LOS SEMAFOROS BIEN DE ATREVEDELI")
 	muProcesosEnEjecucion.Lock()
 	defer muProcesosEnEjecucion.Unlock()
 
@@ -735,9 +738,15 @@ func intentarDesalojar() {
 }
 
 func estimacionRestanteSRT(p *PCB) float64 {
-	alpha := globals.ConfigGlobal.Alpha
-	return alpha*float64(p.TiempoUsado) + (1-alpha)*p.EstimadoRafaga
+    restante := p.EstimadoRafaga - float64(p.TiempoUsado)
+    if restante < 0 {
+        restante = 0
+    }
+    return restante
 }
+
+	
+
 
 func planificarSRT() {
 	fmt.Println("\n🧠 Iniciando planificarSRT")
@@ -792,19 +801,21 @@ func planificarSRT() {
 // FUNCIONES QUE USAN LOS PLANIS
 
 func seleccionarSJF(cola []*PCB) *PCB {
+
 	if len(cola) == 0 {
 		return nil
 	}
-
-	muEstimaciones.Lock()
-	defer muEstimaciones.Unlock()
-
 	elegido := cola[0]
+	muEstimaciones.Lock()
+
 	for _, p := range cola[1:] {
 		if p.EstimadoRafaga < elegido.EstimadoRafaga {
 			elegido = p
 		}
 	}
+	fmt.Printf("JUSTO ANTES DE UNLOCK")
+	muEstimaciones.Unlock()
+
 	return elegido
 }
 
@@ -1192,35 +1203,21 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	switch globals.ConfigGlobal.SchedulerAlgorithm {
 
 	case "SJF":
-		fmt.Println("este es el NUMERO: ", datos.Duracion)
-		muEstimaciones.Lock()
-		proceso.TiempoUsado += float64(datos.Duracion)
-		numerito := proceso.TiempoUsado
-		muEstimaciones.Unlock()
-		fmt.Println("este es el NUMERO convertido: ", numerito)
-		if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" {
-			fmt.Println("ELSUPERTIEMPOUSADO fue: ", numerito)
-			manejarDevolucionDeCPU(proceso, numerito)
+		// Solo recalculamos estimación cuando termina una ráfaga
+		if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" || datos.Motivo == "EXIT" {
+			manejarDevolucionDeCPU(proceso)
 		}
 
 	case "SRT":
-		// Siempre acumula tiempo usado
-		fmt.Println("JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ", datos.Duracion)
-		muEstimaciones.Lock()
-		proceso.TiempoUsado += float64(datos.Duracion)
-		numerito := proceso.TiempoUsado
-		muEstimaciones.Unlock()
-		// Solo actualiza estimzado real si finalizó una ráfaga
-		if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" {
-			manejarDevolucionDeCPU(proceso, numerito)
+		// Si finalizó ráfaga o fue desalojado, recalculamos
+		if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" || datos.Motivo == "INTERRUPCION" {
+			manejarDevolucionDeCPU(proceso)
 		}
-		if datos.Motivo == "NOOP" || datos.Motivo == "READ " || datos.Motivo == "WRITE" {
-			fmt.Printf("intentando desalojar por procesodesdecpuhandlers")
-			// En SRT siempre revisamos si hay que desalojar
+
+		// Si es una instrucción intermedia, evaluamos desalojo
+		if datos.Motivo == "NOOP" || datos.Motivo == "READ" || datos.Motivo == "WRITE" {
 			intentarDesalojar()
-
 		}
-
 	}
 
 	switch datos.Motivo {
@@ -1271,6 +1268,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 		//  Verificar si hay procesos pendientes en READY
 		muColaReady.Lock()
+		fmt.Printf("GGGGGGGGGGGGGGGGGGG")
 		if len(ColaReady) > 0 {
 			log.Printf(" Hay procesos en READY al terminar PID %d. Notificando planificador.", datos.PID)
 			select {
@@ -1764,9 +1762,13 @@ func ManejarInitProc(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func manejarDevolucionDeCPU(proceso *PCB, tiempoReal float64) {
+func manejarDevolucionDeCPU(proceso *PCB) {
 	muEstimaciones.Lock()
 	defer muEstimaciones.Unlock()
+	fmt.Println("Este es el log de la metrica en running ", (proceso.MetricasTiempo["RUNNING"]))
+	// Calcular el delta de RUNNING
+	tiempoReal := float64(proceso.MetricasTiempo["RUNNING"] - proceso.UltimaRafagaReal)
+	proceso.UltimaRafagaReal = proceso.MetricasTiempo["RUNNING"]
 
 	if tiempoReal <= 0 {
 		log.Printf("⛔ Tiempo de ráfaga inválido (PID=%d): %.2f", proceso.PID, tiempoReal)
@@ -1774,10 +1776,8 @@ func manejarDevolucionDeCPU(proceso *PCB, tiempoReal float64) {
 	}
 
 	alpha := globals.ConfigGlobal.Alpha
-
 	nuevaEstimacion := alpha*tiempoReal + (1-alpha)*proceso.EstimadoRafaga
 	proceso.EstimadoRafaga = nuevaEstimacion
-	proceso.TiempoUsado = 0
 
 	log.Printf("📈 PID=%d - T_real=%.2fms → nueva estimación=%.2f (α=%.2f)",
 		proceso.PID, tiempoReal, nuevaEstimacion, alpha)

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"time"
+
 
 	"log"
 	"net"
@@ -40,7 +40,7 @@ func GetOutboundIP() net.IP {
 	return localAddr.IP
 }
 
-func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []string, duracion int64) {
+func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []string) {
 
 	url := fmt.Sprintf("http://%s:%d/cpu_finalizo", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
 
@@ -52,14 +52,13 @@ func notificarFinEjecucionConPC(pid int, motivo string, pc int, operandos []stri
 		Puerto      string  `json:"puerto"`
 		Dispositivo string  `json:"dispositivo"` // es para io
 		Tiempo      int     `json:"tiempo"`      // es para io
-		Duracion    int64 `json:"duracion"`
 	}
 	datos.Motivo = motivo
 	datos.PID = pid
 	datos.PC = pc
 	datos.Puerto = strconv.Itoa(puertoCPU)
 	datos.CPU = ipcomostring
-	datos.Duracion = duracion
+
 	if motivo == "IO" {
 		datos.Dispositivo = operandos[0]
 		logger.Debugf("Ejecutando I/O con dispositivo: %s", datos.Dispositivo)
@@ -120,7 +119,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 	memoriaURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPMemoria, globals.ConfigCPU.PuertoMemoria)
 	kernelURL := fmt.Sprintf("http://%s:%d", globals.ConfigCPU.IPKernel, globals.ConfigCPU.PuertoKernel)
 
-	//start := time.Now()
+	
 
 	// 1. FETCH
 
@@ -129,7 +128,7 @@ func ejecutarPCB(pcb *utils.PCB) {
 		logger.Infof("## PID: %d - FETCH - Program Counter: %d", pcb.PID, pcb.PC)
 		fmt.Printf("[CPU] --> Solicitando instrucción para PID=%d, PC=%d\n", pcb.PID, pcb.PC)
 
-		start := time.Now()
+
 
 		instrStr, err := utils.FetchInstruction(pcb.PID, pcb.PC, memoriaURL)
 		if err != nil {
@@ -140,15 +139,15 @@ func ejecutarPCB(pcb *utils.PCB) {
 		if utils.CheckInterrupt(pcb.PID) {
 			logger.Logger.Info("Proceso interrumpido ", "PID", pcb.PID)
 			logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-			duracion := time.Since(start).Milliseconds()
-			notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
+			
+			notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
 			return
 		}
 
 		if instrStr == "" {
 			logger.Infof("PID %d: Fin del pseudocódigo, enviando EXIT al Kernel", pcb.PID)
-			//duracion := 0
-			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil, 0)
+	
+			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil,)
 			return
 		}
 
@@ -166,13 +165,13 @@ func ejecutarPCB(pcb *utils.PCB) {
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-				duracion := 0
-				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
+
+				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
 				return
 			}*/
 			pcb.PC++
-			duracion := time.Since(start).Milliseconds()
-			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC, nil, duracion)
+			
+			notificarFinEjecucionConPC(pcb.PID, "NOOP", pcb.PC, nil)
 
 		case "READ":
 			if len(instr.Operandos) < 2 {
@@ -279,8 +278,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 			}
 
 			pcb.PC++
-			duracion := time.Since(start).Milliseconds()
-			notificarFinEjecucionConPC(pcb.PID, "READ", pcb.PC, nil, duracion)
+			
+			notificarFinEjecucionConPC(pcb.PID, "READ", pcb.PC, nil)
 		case "WRITE":
 			if len(instr.Operandos) < 2 {
 				logger.Logger.Error("Instrucción WRITE mal formada", "operandos", instr.Operandos)
@@ -392,12 +391,12 @@ func ejecutarPCB(pcb *utils.PCB) {
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-				duracion := 0
-				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
+
+				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
 				return
 			}*/
-			duracion := time.Since(start).Milliseconds()
-			notificarFinEjecucionConPC(pcb.PID, "WRITE", pcb.PC, nil, duracion)
+			
+			notificarFinEjecucionConPC(pcb.PID, "WRITE", pcb.PC, nil)
 
 		case "GOTO":
 			if len(instr.Operandos) < 1 {
@@ -413,15 +412,15 @@ func ejecutarPCB(pcb *utils.PCB) {
 			if interrumpido {
 				logger.Logger.Info("Proceso interrumpido", "PID", pcb.PID)
 				logger.Logger.Info("## Llega interrupción al puerto Interrupt")
-				duracion := time.Since(start).Milliseconds()
-				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil, duracion)
+				
+				notificarFinEjecucionConPC(pcb.PID, "INTERRUPCION", pcb.PC, nil)
 				return
 			}*/
 
 		case "EXIT":
 			logger.Debugf("Ejecutando EXIT")
-			//duracion := 0
-			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil, 0)
+	
+			notificarFinEjecucionConPC(pcb.PID, "EXIT", pcb.PC, nil)
 			utils.TLBGlobal.LimpiarPorPID(pcb.PID)
 			utils.CacheGlobal.ELiminarProceso(pcb.PID)
 			return
@@ -440,8 +439,8 @@ func ejecutarPCB(pcb *utils.PCB) {
 			logger.Debugf("Ejecutando I/O con dispositivo: %s", dispositivo)
 			logger.Debugf("Ejecutando I/O con tiempo: %d", tiempo)
 			pcb.PC++
-			duracion := time.Since(start).Milliseconds()
-			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC, instr.Operandos, duracion)
+			
+			notificarFinEjecucionConPC(pcb.PID, "IO", pcb.PC, instr.Operandos)
 			return
 
 		case "INIT_PROC":
@@ -464,17 +463,17 @@ func ejecutarPCB(pcb *utils.PCB) {
 		case "DUMP_MEMORY":
 			logger.Logger.Info("Solicitó syscall: DUMP_MEMORY", "pid", pcb.PID)
 			//err := syscallDUMP(pcb.PID, kernelURL) //Comentamos esto para evitar doble llamado de syscall
-			duracion := time.Since(start).Milliseconds()
+			
 			//fmt.Printf("dsps syscall")
 			/*if err != nil {
 				logger.Logger.Error("Error al enviar syscall DUMP_MEMORY", "error", err)
 				pcb.PC++ //  aumentar PC incluso si falla (el proceso va a EXIT igual)
-				notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion) //debe ser EXIT 100%
+				notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil) //debe ser EXIT 100%
 				return
 			}*/
 
 			//pcb.PC++ // sumarle uno si salió bien
-			notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil, duracion)
+			notificarFinEjecucionConPC(pcb.PID, "DUMP_MEMORY", pcb.PC, nil)
 			return
 
 		default:
