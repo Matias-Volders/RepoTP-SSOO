@@ -9,7 +9,7 @@
     "ReemplazoTLB": "FIFO",
     "cache_entradas": 2,
     "cache_reemplazo": "CLOCK",
-    "cache_delay": 50,
-    "page_size": 32,
+    "cache_delay": 250,
+    "page_size": 64,
     "log_level": "DEBUG"
 }

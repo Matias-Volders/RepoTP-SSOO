@@ -290,11 +290,13 @@ func LiberarCPU(clave string) {
 }
 
 func (pcb *PCB) CambiarEstado(nuevoEstado string) {
+	// Si ya está en EXIT, no hacemos nada
 	if pcb.EstadoActual == "EXIT" {
 		fmt.Printf(" CambiarEstado ignorado para PID %d: ya está en EXIT\n", pcb.PID)
 		return
 	}
 
+	// Si intenta cambiar al mismo estado, no hacemos nada
 	if pcb.EstadoActual == nuevoEstado {
 		fmt.Printf(" CambiarEstado ignorado para PID %d: ya está en %s\n", pcb.PID, nuevoEstado)
 		return
@@ -302,17 +304,20 @@ func (pcb *PCB) CambiarEstado(nuevoEstado string) {
 
 	ahora := time.Now()
 
+	// Solo afecta MÉTRICAS: sumamos el tiempo en el estado anterior
 	if pcb.EstadoActual != "" {
 		duracion := ahora.Sub(pcb.InicioEstado).Milliseconds()
 		pcb.MetricasTiempo[pcb.EstadoActual] += int(duracion)
 	}
 
+	// Solo afecta MÉTRICAS: sumamos una ocurrencia del nuevo estado
 	pcb.MetricasContador[nuevoEstado] += 1
 
+	// Loguea el cambio de estado (solo salida por consola/log)
 	LogCambioEstado(pcb.PID, pcb.EstadoActual, nuevoEstado)
-	//muCambiarEstado.Lock()
+
+	// 👇 Estas dos líneas son EXACTAMENTE lo que ya hacías
 	pcb.EstadoActual = nuevoEstado
-	//muCambiarEstado.Unlock()
 	pcb.InicioEstado = ahora
 }
 
@@ -578,7 +583,7 @@ func planificarFIFO() {
 
 	fmt.Printf(" Esperando CPU disponible para PID=%d\n", proceso.PID)
 	<-CPUsDisponibles
-	fmt.Printf("PASE EL CANALLLLLLLLLLLLLLLLLLLLLLLLLL 1")
+	
 	// Intentar encontrar CPU realmente libre
 	dispatched := false
 	for id, cpu := range globals.CPUsConectadas {
@@ -624,10 +629,15 @@ func planificarSJF() {
 	//defer muPlanificadorCorto.Unlock()
 	fmt.Println("\nIniciando planificarSJF")
 
+	fmt.Printf("[DEBUG] ColaReady LEN=%d\n", len(ColaReady))
+	for _, p := range ColaReady {
+		fmt.Printf("   PID=%d Estado=%s Estimación=%.2f\n", p.PID, p.EstadoActual, p.EstimadoRafaga)
+	}
+
 	var proceso *PCB
 
 	// Elegir proceso con menor estimación
-	fmt.Printf(" ColaReady LEN antes de elegir: %d\n", len(ColaReady))
+	//fmt.Printf(" ColaReady LEN antes de elegir: %d\n", len(ColaReady))
 
 	muColaReady.Lock()
 	candidato := seleccionarSJF(ColaReady)
@@ -649,7 +659,6 @@ func planificarSJF() {
 
 	fmt.Printf(" Esperando token global de CPU disponible para PID=%d\n", proceso.PID)
 	<-CPUsDisponibles
-	fmt.Printf("PASE EL CANALLLLLLLLLLLLLLLLLLLLLLLLLL 2")
 
 	dispatched := false
 	//var clave string
@@ -1163,7 +1172,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		Puerto      string `json:"puerto"`
 		Dispositivo string `json:"dispositivo"`
 		Tiempo      int    `json:"tiempo"`
-		Duracion    int    `json:"duracion"`
+		Duracion    int64  `json:"duracion"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&datos); err != nil {
@@ -1183,11 +1192,12 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 	switch globals.ConfigGlobal.SchedulerAlgorithm {
 
 	case "SJF":
-		fmt.Println("JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ", datos.Duracion)
+		fmt.Println("este es el NUMERO: ", datos.Duracion)
 		muEstimaciones.Lock()
 		proceso.TiempoUsado += float64(datos.Duracion)
 		numerito := proceso.TiempoUsado
 		muEstimaciones.Unlock()
+		fmt.Println("este es el NUMERO convertido: ", numerito)
 		if datos.Motivo == "IO" || datos.Motivo == "DUMP_MEMORY" {
 			fmt.Println("ELSUPERTIEMPOUSADO fue: ", numerito)
 			manejarDevolucionDeCPU(proceso, numerito)
@@ -1755,15 +1765,15 @@ func ManejarInitProc(w http.ResponseWriter, r *http.Request) {
 }
 
 func manejarDevolucionDeCPU(proceso *PCB, tiempoReal float64) {
+	muEstimaciones.Lock()
+	defer muEstimaciones.Unlock()
+
 	if tiempoReal <= 0 {
 		log.Printf("⛔ Tiempo de ráfaga inválido (PID=%d): %.2f", proceso.PID, tiempoReal)
 		return
 	}
 
 	alpha := globals.ConfigGlobal.Alpha
-
-	muEstimaciones.Lock()
-	defer muEstimaciones.Unlock()
 
 	nuevaEstimacion := alpha*tiempoReal + (1-alpha)*proceso.EstimadoRafaga
 	proceso.EstimadoRafaga = nuevaEstimacion

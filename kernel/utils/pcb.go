@@ -26,7 +26,7 @@ type PCB struct {
 
 // Crea un proceso con los datos necesarios
 func CrearPCB(pid int, estado string) *PCB {
-	return &PCB{
+	pcb := &PCB{
 		PID:              pid,
 		PC:               0,
 		EstadoActual:     estado,
@@ -35,11 +35,17 @@ func CrearPCB(pid int, estado string) *PCB {
 		MetricasTiempo:   make(map[string]int),
 		InicioEstado:     time.Now(),
 	}
+
+	// Registrar el estado inicial en las métricas (ej: NEW)
+	pcb.MetricasContador[estado] = 1
+	pcb.MetricasTiempo[estado] = 0
+
+	return pcb
 }
 
 // Crea un PCB con todos los datos necesarios para INIT_PROC
 func CrearPCBConDatos(pid int, estado, archivo string, tamanio int) *PCB {
-	return &PCB{
+	pcb := &PCB{
 		PID:                pid,
 		PC:                 0,
 		EstadoActual:       estado,
@@ -54,6 +60,12 @@ func CrearPCBConDatos(pid int, estado, archivo string, tamanio int) *PCB {
 		MetricasTiempo:     make(map[string]int),
 		InicioEstado:       time.Now(),
 	}
+
+	// **Registrar estado inicial en métricas (NEW)**
+	pcb.MetricasContador[estado] = 1
+	pcb.MetricasTiempo[estado] = 0
+
+	return pcb
 }
 
 // Proceso que se le va a enviar a memoria para que nos responda si puede iniciarlo o lo pone en la cola
