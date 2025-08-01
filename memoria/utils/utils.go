@@ -34,6 +34,7 @@ var muProcessMemoryMap sync.Mutex
 var muEspacioUsuario sync.Mutex
 var muInstruccionesPorProceso sync.Mutex
 var muProteccionFileSWAP sync.Mutex //Prueba proteger el FileSwap
+var muSubtablas sync.Mutex
 
 // =============================
 // ESTRUCTURAS
@@ -233,7 +234,7 @@ func HandlerLectura(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Dirección fuera de rango", http.StatusBadRequest)
 		return
 	}
-	
+
 	valores := make([]byte, pedido.Tamanio)
 	copy(valores, EspacioUsuario[pedido.Direccion:pedido.Direccion+pedido.Tamanio])
 	muEspacioUsuario.Unlock()
@@ -275,7 +276,6 @@ func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
 	contenido := make([]byte, req.Tamanio)
 	copy(contenido, []byte(req.Contenido))
 
-	
 	copy(EspacioUsuario[req.Direccion:req.Direccion+req.Tamanio], contenido)
 	muEspacioUsuario.Unlock()
 
@@ -467,6 +467,7 @@ func HandlerTraducir(w http.ResponseWriter, r *http.Request) {
 	// Usamos la función real de traducción
 	direccionFisica, err := TraducirDireccionLogica(req.PID, direccionLogica)
 	if err != nil {
+		fmt.Printf("----------HUBO UN ERROR EN EL HABDLER TRADUCIR-------------")
 		http.Error(w, fmt.Sprintf("Error al traducir: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -512,7 +513,7 @@ func HandlerObtenerPaginaCompleta(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Dirección fuera de rango", http.StatusBadRequest)
 		return
 	}
-	
+
 	contenido := EspacioUsuario[offset : offset+pageSize]
 	muEspacioUsuario.Unlock()
 	muProcessMemoryMap.Lock()
@@ -596,7 +597,7 @@ func HandlerActualizarPaginaCompleta(w http.ResponseWriter, r *http.Request) {
 
 	// Validar límites
 	muEspacioUsuario.Lock()
-	if offset < 0 || offset+pageSize > len(EspacioUsuario) {	
+	if offset < 0 || offset+pageSize > len(EspacioUsuario) {
 		muEspacioUsuario.Lock()
 		http.Error(w, "Dirección fuera de rango", http.StatusBadRequest)
 		return
@@ -745,8 +746,10 @@ func recolectarFrames(tabla *TablaDePaginas) []int {
 		}
 
 		for _, sub := range tabla.SubTablas {
+
 			recolectar(sub)
 		}
+
 	}
 
 	recolectar(tabla)
@@ -809,6 +812,7 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 	proc, ok := processMemoryMap[pid]
 	muProcessMemoryMap.Unlock()
 	if !ok || proc.TablasPaginas == nil {
+		fmt.Printf("----------HUBO UN ERROR EN TABLA DE PAGINAS-------------")
 		return -1, fmt.Errorf("no hay tabla de páginas para PID %d", pid)
 	}
 
@@ -820,8 +824,12 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 		muProcessMemoryMap.Unlock()
 		Logger.Info(fmt.Sprintf("## PID: %d - Acceso a tabla de páginas - Nivel: %d - Entrada: %d", pid, i, indices[i]))
 
+		//muSubtablas.Lock()
 		sub := tabla.SubTablas[indices[i]]
+		//muSubtablas.Unlock()
+
 		if sub == nil {
+			fmt.Printf("----------HUBO UN ERROR EN SUBTABLA FALTANTE-------------en nivel %d para índice %d", i, indices[i])
 			return -1, fmt.Errorf("subtabla faltante en nivel %d para índice %d", i, indices[i])
 		}
 		tabla = sub
@@ -835,6 +843,7 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 
 	entradaFinal := tabla.Entradas[indices[numLevels-1]]
 	if entradaFinal == nil || !entradaFinal.Presente {
+		fmt.Printf("----------HUBO UN ERROR EN PAGINA NO PRESENTE EN MEMORIA-------------")
 		return -1, fmt.Errorf("la página %d no está presente en memoria", numPagina)
 	}
 
