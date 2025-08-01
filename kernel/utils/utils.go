@@ -352,7 +352,7 @@ func PlanificadorLargoPlazo() {
 		case "FIFO":
 			planificarLargoFIFO()
 		case "PMCP":
-			planificarLargoPMCP()
+			go planificarLargoPMCP()
 		default:
 			fmt.Printf(" Algoritmo de largo plazo inválido: %s\n", globals.ConfigGlobal.ReadyIngressAlgorithm)
 			continue
@@ -365,7 +365,7 @@ func planificarLargoFIFO() {
 	muColaSuspReady.Lock()
 	haySuspReady := len(ColaSuspReady) > 0
 	muColaSuspReady.Unlock()
-
+	
 	if haySuspReady {
 		fmt.Println(" No se puede admitir de NEW: hay procesos en SUSP READY")
 		return
@@ -384,6 +384,7 @@ func planificarLargoFIFO() {
 		return
 	}
 	ColaNew = ColaNew[1:]
+
 	muColaNew.Unlock()
 	if EnviarProcesoAMemoriaYConfirmar(proceso) {
 		muCambiarEstado.Lock()
@@ -1436,8 +1437,8 @@ func removerPIDDeDispositivo(dispositivo string, pid int) {
 }
 
 func estaEnEjecucion(pid int) bool {
+	
 	muProcesosEnEjecucion.Lock()
-
 	for _, p := range ProcesosEnEjecucion {
 		if p.PID == pid {
 			muProcesosEnEjecucion.Unlock()
@@ -2003,7 +2004,12 @@ func iniciarTimerSuspension(p *PCB) {
 			if p.EstadoActual == "BLOCKED" {
 				p.CambiarEstado("SUSP_BLOCKED")
 				muCambiarEstado.Unlock()
-
+				NotificarSuspensionAMemoria(p)
+				// Despertar planificador
+				select {
+				case CanalNew <- struct{}{}:
+				default:
+				}
 				muColaBlocked.Lock()
 				ColaBlocked = removerDeColaPorPID(ColaBlocked, p.PID)
 				muColaBlocked.Unlock()
@@ -2014,14 +2020,10 @@ func iniciarTimerSuspension(p *PCB) {
 
 				log.Printf(" PID %d suspendido por timeout. Estado: SUSP_BLOCKED", p.PID)
 
-				// Despertar planificador
-				select {
-				case CanalNew <- struct{}{}:
-				default:
-				}
+				
 
 				// Swap
-				NotificarSuspensionAMemoria(p)
+				
 			} else {
 				muCambiarEstado.Unlock()
 				log.Printf(" Timer de suspensión vencido pero PID %d ya no estaba en BLOCKED", p.PID)
@@ -2126,65 +2128,6 @@ func VerificarAdmisiones() {
 	}
 
 }
-
-/*
-	func VerificarAdmisiones() {
-		alg := globals.ConfigGlobal.ReadyIngressAlgorithm
-		for {
-			muColaSuspReady.Lock()
-			if len(ColaSuspReady) == 0 {
-				muColaSuspReady.Unlock()
-				muColaNew.Lock()
-				if len(ColaNew) > 0{
-					muColaNew.Unlock()
-					select {
-					case CanalNew <- struct{}{}:
-					log.Println(" Señal enviada a CanalNew para admitir desde NEW")
-					default:
-					log.Println(" CanalNew ya tenía señal pendiente")
-					}
-					continue
-				}
-				muColaNew.Unlock()
-				break
-			}
-
-			switch alg {
-			case "FIFO":
-				if !HayMemoriaDisponible(ColaSuspReady[0].Tamanio){
-
-				}
-			case "PMCP":
-				planificarLargoPMCP()
-			default:
-				fmt.Printf(" Algoritmo de largo plazo inválido: %s\n", alg)
-			}
-			if !HayMemoriaDisponible(ColaSuspReady[0].Tamanio) {
-
-			fmt.Println("El tamaño del elemento más viejo de la ColaSuspReady es de: ", ColaSuspReady[0].Tamanio)
-			p := ColaSuspReady[0]
-			ColaSuspReady = ColaSuspReady[1:]
-			muColaSuspReady.Unlock()
-
-			muCambiarEstado.Lock()
-			estado := p.EstadoActual
-			muCambiarEstado.Unlock()
-			if estado != "EXIT" {
-				if TraerDeSwapAMemoria(p) {
-					muCambiarEstado.Lock()
-					p.CambiarEstado("READY")
-					muCambiarEstado.Unlock()
-					reencolarSiCorresponde(p)
-					log.Printf(" Proceso PID %d volvió a memoria (de SUSP.READY)", p.PID)
-					//CanalReady <- struct{}{}
-				}
-			}
-		}
-		muColaSuspReady.Lock()
-
-		muColaSuspReady.Unlock()
-	}
-*/
 
 func HayMemoriaDisponible(tamanio int) bool {
 	url := fmt.Sprintf("http://%s:%d/puedo_almacenar", globals.ConfigGlobal.IPMemoria, globals.ConfigGlobal.PuertoMemoria)
