@@ -1,17 +1,18 @@
 {
     "puerto_memoria": 8002,
     "ip_memoria": "127.0.0.1",
-    "tamanio_de_memoria": 4096,
-    "page_size": 32,
+    "tamanio_de_memoria": 256,
+    "page_size": 16,
     "scripts_path": "./scripts",
     "ip_kernel": "127.0.0.1",
     "puerto_kernel": 8001,
-    "entries_per_page": 8,
-    "number_of_levels": 3,
-    "memory_delay": 100,
+    "entries_per_page": 4,
+    "number_of_levels": 2,
+    "memory_delay": 500,
     "swapfile_path": "./swapfile.bin",
-    "swap_delay": 2500,
+    "swap_delay": 3000,
     "log_level": "DEBUG",
-    "dump_path": "./dump/"
+    "dump_path": "./dump/",
+    "Algoritmo":"FIFO"
   }
   
