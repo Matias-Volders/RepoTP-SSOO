@@ -233,6 +233,7 @@ func (cache *CachePaginas) WriteBackSiNecesario(e *EntradaCache) {
 		defer resp.Body.Close()
 
 		logger.Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Pagina: %d - Frame: %d", e.PID, e.NumeroPagina, e.Marco))
+		e.Modificada = false
 	}
 }
 
