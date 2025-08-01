@@ -33,6 +33,7 @@ var processMemoryMap = make(map[int]*ProcesoMemoria)
 var muProcessMemoryMap sync.Mutex
 var muEspacioUsuario sync.Mutex
 var muInstruccionesPorProceso sync.Mutex
+var muProteccionFileSWAP sync.Mutex //Prueba proteger el FileSwap
 
 // =============================
 // ESTRUCTURAS
@@ -226,11 +227,13 @@ func HandlerLectura(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Tamaño inválido", http.StatusBadRequest)
 		return
 	}
+	muEspacioUsuario.Lock()
 	if pedido.Direccion < 0 || pedido.Direccion+pedido.Tamanio > len(EspacioUsuario) {
+		muEspacioUsuario.Unlock()
 		http.Error(w, "Dirección fuera de rango", http.StatusBadRequest)
 		return
 	}
-	muEspacioUsuario.Lock()
+	
 	valores := make([]byte, pedido.Tamanio)
 	copy(valores, EspacioUsuario[pedido.Direccion:pedido.Direccion+pedido.Tamanio])
 	muEspacioUsuario.Unlock()
@@ -262,16 +265,17 @@ func HandlerEscritura(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Formato inválido", http.StatusBadRequest)
 		return
 	}
-
+	muEspacioUsuario.Lock()
 	if req.Direccion < 0 || req.Direccion+req.Tamanio > len(EspacioUsuario) {
 		http.Error(w, "Overflow de memoria", http.StatusBadRequest)
+		muEspacioUsuario.Unlock()
 		return
 	}
 
 	contenido := make([]byte, req.Tamanio)
 	copy(contenido, []byte(req.Contenido))
 
-	muEspacioUsuario.Lock()
+	
 	copy(EspacioUsuario[req.Direccion:req.Direccion+req.Tamanio], contenido)
 	muEspacioUsuario.Unlock()
 
@@ -502,12 +506,13 @@ func HandlerObtenerPaginaCompleta(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "La dirección no es el inicio de una página", http.StatusBadRequest)
 		return
 	}
-
+	muEspacioUsuario.Lock()
 	if offset < 0 || offset+pageSize > len(EspacioUsuario) {
+		muEspacioUsuario.Unlock()
 		http.Error(w, "Dirección fuera de rango", http.StatusBadRequest)
 		return
 	}
-	muEspacioUsuario.Lock()
+	
 	contenido := EspacioUsuario[offset : offset+pageSize]
 	muEspacioUsuario.Unlock()
 	muProcessMemoryMap.Lock()
@@ -583,15 +588,17 @@ func HandlerActualizarPaginaCompleta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validar límites
-	if offset < 0 || offset+pageSize > len(EspacioUsuario) {
-		http.Error(w, "Dirección fuera de rango", http.StatusBadRequest)
-		return
-	}
-
 	// Validar tamaño del contenido
 	if len(req.Contenido) != pageSize {
 		http.Error(w, fmt.Sprintf("Contenido inválido. Se esperaban %d bytes", pageSize), http.StatusBadRequest)
+		return
+	}
+
+	// Validar límites
+	muEspacioUsuario.Lock()
+	if offset < 0 || offset+pageSize > len(EspacioUsuario) {	
+		muEspacioUsuario.Lock()
+		http.Error(w, "Dirección fuera de rango", http.StatusBadRequest)
 		return
 	}
 
@@ -599,7 +606,6 @@ func HandlerActualizarPaginaCompleta(w http.ResponseWriter, r *http.Request) {
 	time.Sleep(time.Duration(config.MemoryDelay) * time.Millisecond)
 
 	// Escribir el contenido en memoria
-	muEspacioUsuario.Lock()
 	copy(EspacioUsuario[offset:offset+pageSize], []byte(req.Contenido))
 	muEspacioUsuario.Unlock()
 
@@ -853,10 +859,13 @@ func SuspenderProceso(pid int) error {
 	swapMap := make(map[int]int)
 
 	// Abrir archivo de swap
+	muProteccionFileSWAP.Lock()
 	file, err := os.OpenFile(config.SwapfilePath, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0644)
 	if err != nil {
+		muProteccionFileSWAP.Unlock()
 		return fmt.Errorf("no se pudo abrir swap: %v", err)
 	}
+	muProteccionFileSWAP.Unlock()
 	defer file.Close()
 
 	// Suspender página por página
@@ -916,11 +925,13 @@ func RestaurarProceso(pid int) error {
 	if swapMap == nil {
 		return fmt.Errorf("no hay páginas registradas en SWAP para PID %d", pid)
 	}
-
+	muProteccionFileSWAP.Lock()
 	file, err := os.Open(config.SwapfilePath)
 	if err != nil {
+		muProteccionFileSWAP.Unlock()
 		return fmt.Errorf("no se pudo abrir swap: %v", err)
 	}
+	muProteccionFileSWAP.Unlock()
 	defer file.Close()
 
 	pageSize := config.PageSize

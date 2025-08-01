@@ -738,15 +738,12 @@ func intentarDesalojar() {
 }
 
 func estimacionRestanteSRT(p *PCB) float64 {
-    restante := p.EstimadoRafaga - float64(p.TiempoUsado)
-    if restante < 0 {
-        restante = 0
-    }
-    return restante
+	restante := p.EstimadoRafaga - float64(p.TiempoUsado)
+	if restante < 0 {
+		restante = 0
+	}
+	return restante
 }
-
-	
-
 
 func planificarSRT() {
 	fmt.Println("\n🧠 Iniciando planificarSRT")
@@ -1104,7 +1101,7 @@ func MuerteIO(w http.ResponseWriter, r *http.Request) {
 
 					//  Intentar traerlo a memoria
 					<-CanalPrueba
-					go VerificarAdmisiones()
+					VerificarAdmisiones()
 					w.WriteHeader(http.StatusOK)
 					return
 				}
@@ -1281,7 +1278,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		muColaReady.Unlock()
 
 		// 🌱 Intentar replanificar (ingresar procesos desde swap o new)
-		go VerificarAdmisiones()
+		VerificarAdmisiones()
 
 	case "IO", "I/O":
 		// Validar que exista el dispositivo
@@ -1333,7 +1330,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		muCambiarEstado.Lock()
 		proceso.CambiarEstado("BLOCKED")
 		muCambiarEstado.Unlock()
-
+		go iniciarTimerSuspension(proceso)
 		select {
 		case CanalReady <- struct{}{}:
 
@@ -1388,14 +1385,14 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 			muColaReady.Unlock()
 
 			// 🌱 Intentar replanificar (ingresar procesos desde swap o new)
-			go VerificarAdmisiones()
+			VerificarAdmisiones()
 			return
 
 		} else {
 
 		}
 
-		go EnviarIO(datos.Dispositivo, datos.PID, datos.Tiempo, disp)
+		EnviarIO(datos.Dispositivo, datos.PID, datos.Tiempo, disp)
 		// Loguear el motivo del bloqueo
 		log.Printf("Proceso PID %d bloqueado por dispositivo %s, especificamente %d", datos.PID, datos.Dispositivo, disp.Puerto)
 		LogBloqueoIO(proceso.PID, datos.Dispositivo)
@@ -1403,7 +1400,6 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 		//puerto, _ := strconv.Atoi(datos.Puerto)
 		//EnviarInterrupcionCPU(ip, puerto)
 		// Iniciar timer de suspensión
-		go iniciarTimerSuspension(proceso)
 
 	case "DUMP_MEMORY":
 		log.Printf(" Recibida syscall DUMP del PID %d", datos.PID)
@@ -1906,8 +1902,8 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 			log.Printf(" PID %d pasó de SUSP.BLOCKED a SUSP.READY", p.PID)
 
 			//  Intentar traerlo a memoria
-			<-CanalPrueba
-			go VerificarAdmisiones()
+			//<-CanalPrueba
+			VerificarAdmisiones()
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -1918,6 +1914,7 @@ func IoFinalizadoHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotFound)
 }
 
+/*
 func iniciarTimerSuspension(p *PCB) {
 	duracion := time.Duration(globals.ConfigGlobal.SuspensionTime) * time.Millisecond
 	timer := time.NewTimer(duracion)
@@ -1960,7 +1957,10 @@ func iniciarTimerSuspension(p *PCB) {
 					muColaSuspBlocked.Lock()
 					ColaSuspBlocked = append(ColaSuspBlocked, pcb)
 					muColaSuspBlocked.Unlock()
-
+					select {
+					case CanalNew <- struct{}{}:
+					default:
+					}
 					log.Printf(" PID %d suspendido por timeout. Estado: SUSP.BLOCKED\n", pcb.PID)
 					log.Printf(" PID %d pasó a SUSP. BLOCKED\n", pcb.PID)
 
@@ -1981,6 +1981,54 @@ func iniciarTimerSuspension(p *PCB) {
 			log.Printf(" Timer de suspensión cancelado para PID %d", p.PID)
 			timer.Stop()
 			return
+		}
+	}()
+}*/
+
+func iniciarTimerSuspension(p *PCB) {
+	duracion := time.Duration(globals.ConfigGlobal.SuspensionTime) * time.Millisecond
+	timer := time.NewTimer(duracion)
+
+	muCancelarSuspension.Lock()
+	if p.CancelarSuspension == nil {
+		p.CancelarSuspension = make(chan struct{})
+	}
+	cancelar := p.CancelarSuspension
+	muCancelarSuspension.Unlock()
+
+	go func() {
+		select {
+		case <-timer.C:
+			muCambiarEstado.Lock()
+			if p.EstadoActual == "BLOCKED" {
+				p.CambiarEstado("SUSP_BLOCKED")
+				muCambiarEstado.Unlock()
+
+				muColaBlocked.Lock()
+				ColaBlocked = removerDeColaPorPID(ColaBlocked, p.PID)
+				muColaBlocked.Unlock()
+
+				muColaSuspBlocked.Lock()
+				ColaSuspBlocked = append(ColaSuspBlocked, p)
+				muColaSuspBlocked.Unlock()
+
+				log.Printf(" PID %d suspendido por timeout. Estado: SUSP_BLOCKED", p.PID)
+
+				// Despertar planificador
+				select {
+				case CanalNew <- struct{}{}:
+				default:
+				}
+
+				// Swap
+				NotificarSuspensionAMemoria(p)
+			} else {
+				muCambiarEstado.Unlock()
+				log.Printf(" Timer de suspensión vencido pero PID %d ya no estaba en BLOCKED", p.PID)
+			}
+		case <-cancelar:
+			log.Printf(" Timer de suspensión cancelado para PID %d", p.PID)
+			timer.Stop()
 		}
 	}()
 }
