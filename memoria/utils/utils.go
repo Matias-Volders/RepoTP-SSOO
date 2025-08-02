@@ -982,7 +982,7 @@ func TraducirDireccionLogica(pid int, direccionLogica int) (int, error) {
 //SUSPENSION Y RESTAURACION
 
 // Guarda el contenido del proceso en el archivo swap
-func SuspenderProceso(pid int) error {
+/*unc SuspenderProceso(pid int) error {
 	Logger.Info(" Pedido de suspensión recibido", slog.Int("PID", pid))
 
 	muProcessMemoryMap.Lock()
@@ -1014,7 +1014,7 @@ func SuspenderProceso(pid int) error {
 	frames := recolectarFrames(tabla)
 	fmt.Printf("Y al susp sus frames son: %v", frames) //Prueba
 	var mapaPaginaFrame map[int]int
-	if config.Algoritmo == "SRT" {
+	if config.TamanioMemoria == 4096 {
 		mapaPaginaFrame = obtenerMapaPaginaAFrame2(tabla)
 	} else {
 		mapaPaginaFrame = obtenerMapaPaginaAFrame1(tabla)
@@ -1068,6 +1068,108 @@ func SuspenderProceso(pid int) error {
 	framesDisponibles = contarFramesLibres()                                                                            //Prueba
 	fmt.Printf("Luego del SWAP de %d, AHORA HAY %d de memoria disponible ", pid, (framesDisponibles * config.PageSize)) //Prueba
 
+	return nil
+}*/
+
+func SuspenderProceso(pid int) error {
+	Logger.Info(" Pedido de suspensión recibido", slog.Int("PID", pid))
+
+	// 🔒 Validar proceso y tabla al inicio
+	muProcessMemoryMap.Lock()
+	proceso, ok := processMemoryMap[pid]
+	if !ok || proceso == nil {
+		muProcessMemoryMap.Unlock()
+		return fmt.Errorf("PID %d no existe en memoria", pid)
+	}
+	if proceso.TablasPaginas == nil {
+		muProcessMemoryMap.Unlock()
+		return fmt.Errorf("PID %d ya está suspendido o finalizado", pid)
+	}
+	tabla := proceso.TablasPaginas
+	muProcessMemoryMap.Unlock()
+
+	// Frames disponibles antes de suspender
+	framesDisponibles := contarFramesLibres()
+	fmt.Printf("Previo al SWAP de %d, había %d bytes de memoria disponible\n",
+		pid, (framesDisponibles * config.PageSize))
+
+	pageSize := config.PageSize
+	swapOffset := 0
+	swapMap := make(map[int]int)
+
+	// Abrir archivo de swap
+	muProteccionFileSWAP.Lock()
+	file, err := os.OpenFile(config.SwapfilePath, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0644)
+	muProteccionFileSWAP.Unlock()
+	if err != nil {
+		return fmt.Errorf("no se pudo abrir swap: %v", err)
+	}
+	defer file.Close()
+
+	// Obtener mapa de páginas a frames de forma protegida
+	var mapaPaginaFrame map[int]int
+	if config.TamanioMemoria == 4096 {
+		mapaPaginaFrame = obtenerMapaPaginaAFrame2(tabla)
+	} else {
+		mapaPaginaFrame = obtenerMapaPaginaAFrame1(tabla)
+	}
+
+	// Ordenar las páginas
+	keys := make([]int, 0, len(mapaPaginaFrame))
+	for k := range mapaPaginaFrame {
+		keys = append(keys, k)
+	}
+	sort.Ints(keys)
+
+	// Suspender cada página
+	for _, numPagina := range keys {
+		frame := mapaPaginaFrame[numPagina]
+		offsetActual, _ := file.Seek(0, io.SeekEnd)
+		swapOffset = int(offsetActual)
+
+		ini := frame * pageSize
+		fin := ini + pageSize
+
+		// Validar rango de memoria
+		if fin > len(EspacioUsuario) {
+			return fmt.Errorf("acceso fuera de rango al suspender PID %d (frame=%d)", pid, frame)
+		}
+
+		muEspacioUsuario.Lock()
+		contenido := make([]byte, pageSize)
+		copy(contenido, EspacioUsuario[ini:fin])
+		muEspacioUsuario.Unlock()
+
+		if _, err := file.Write(contenido); err != nil {
+			return fmt.Errorf("error al escribir en swap: %v", err)
+		}
+
+		swapMap[numPagina] = swapOffset
+
+		time.Sleep(time.Duration(config.SwapDelay) * time.Millisecond)
+		Logger.Info("SWAP escritura",
+			slog.Int("PID", pid), slog.Int("Página", numPagina), slog.Int("Offset", swapOffset))
+	}
+
+	// Actualizar estado del proceso de forma protegida
+	muProcessMemoryMap.Lock()
+	if _, ok := processMemoryMap[pid]; !ok {
+		muProcessMemoryMap.Unlock()
+		return fmt.Errorf("PID %d fue eliminado mientras se suspendía", pid)
+	}
+
+	processMemoryMap[pid].SwapMap = swapMap
+	processMemoryMap[pid].Estado = "suspendido"
+	processMemoryMap[pid].TablasPaginas = nil
+	processMemoryMap[pid].Metricas.SwapOut++
+	muProcessMemoryMap.Unlock()
+
+	// Frames disponibles al final
+	framesDisponibles = contarFramesLibres()
+	fmt.Printf("Luego del SWAP de %d, AHORA HAY %d bytes de memoria disponible\n",
+		pid, (framesDisponibles * config.PageSize))
+
+	Logger.Info("Proceso suspendido y enviado a SWAP", slog.Int("PID", pid))
 	return nil
 }
 

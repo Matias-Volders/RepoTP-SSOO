@@ -268,7 +268,7 @@ func LiberarCPU(clave string) {
 	muProcesosEnEjecucion.Lock()
 	delete(ProcesosEnEjecucion, clave)
 	muProcesosEnEjecucion.Unlock()
-	fmt.Printf("dsps de delete")
+	//fmt.Printf("dsps de delete")
 	// 2. Liberar token global
 	select {
 	case CPUsDisponibles <- struct{}{}:
@@ -276,7 +276,7 @@ func LiberarCPU(clave string) {
 	default:
 		// ya estaba libre
 	}
-	fmt.Printf("dsps de cpudispo")
+	//fmt.Printf("dsps de cpudispo")
 	// 3. Liberar token individual
 	if sem, ok := globals.EstadoCPUs[clave]; ok {
 		select {
@@ -365,7 +365,7 @@ func planificarLargoFIFO() {
 	muColaSuspReady.Lock()
 	haySuspReady := len(ColaSuspReady) > 0
 	muColaSuspReady.Unlock()
-	
+
 	if haySuspReady {
 		fmt.Println(" No se puede admitir de NEW: hay procesos en SUSP READY")
 		return
@@ -649,13 +649,13 @@ func planificarSJF() {
 			proceso = candidato
 			fmt.Printf(" Seleccionado PID=%d con estimación %.2f\n", proceso.PID, proceso.EstimadoRafaga)
 		}
-		fmt.Printf("antes del unlock1")
+		//fmt.Printf("antes del unlock1")
 		muCambiarEstado.Unlock()
-		fmt.Printf("dsps del unlock1")
+		//fmt.Printf("dsps del unlock1")
 	}
-	fmt.Printf("antes del unlock2")
+	//fmt.Printf("antes del unlock2")
 	muColaReady.Unlock()
-	fmt.Printf("dsps del unlock2")
+	//fmt.Printf("dsps del unlock2")
 	if proceso == nil {
 		fmt.Println(" No hay proceso READY disponible en ColaReady")
 		return
@@ -1266,7 +1266,7 @@ func ProcesoDesdeCPUHandler(w http.ResponseWriter, r *http.Request) {
 
 		//  Verificar si hay procesos pendientes en READY
 		muColaReady.Lock()
-		fmt.Printf("GGGGGGGGGGGGGGGGGGG")
+		
 		if len(ColaReady) > 0 {
 			log.Printf(" Hay procesos en READY al terminar PID %d. Notificando planificador.", datos.PID)
 			select {
@@ -1437,7 +1437,7 @@ func removerPIDDeDispositivo(dispositivo string, pid int) {
 }
 
 func estaEnEjecucion(pid int) bool {
-	
+
 	muProcesosEnEjecucion.Lock()
 	for _, p := range ProcesosEnEjecucion {
 		if p.PID == pid {
@@ -2020,10 +2020,8 @@ func iniciarTimerSuspension(p *PCB) {
 
 				log.Printf(" PID %d suspendido por timeout. Estado: SUSP_BLOCKED", p.PID)
 
-				
-
 				// Swap
-				
+
 			} else {
 				muCambiarEstado.Unlock()
 				log.Printf(" Timer de suspensión vencido pero PID %d ya no estaba en BLOCKED", p.PID)

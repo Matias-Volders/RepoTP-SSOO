@@ -11,8 +11,7 @@
     "memory_delay": 500,
     "swapfile_path": "./swapfile.bin",
     "swap_delay": 3000,
-    "log_level": "DEBUG",
-    "dump_path": "./dump/",
-    "Algoritmo":"FIFO"
+    "log_level": "INFO",
+    "dump_path": "./dump/"
   }
   
